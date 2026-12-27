@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Reader, answer, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
-test("文に切る。コード・表は画面にだけ出す", () => {
+test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
   assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
-  assert.deepEqual(r.push("```\n| a | b |\n次は `push` しますか？ https://example.com/a", true), [{ show: "| a | b |", code: true }, "次は push しますか？", "リンク"]);
+  assert.deepEqual(r.push("```\n| a | b |\n次は `push` しますか？ https://example.com/a", true), [{ show: "| a | b |", code: false }, "次は push しますか？", "リンク"]);
 });
 test("「> 」の行は読まずに画面にだけ出す", () => {
   const r = new Reader();
-  assert.deepEqual(r.push("直しました。\n> 場所は `a.mjs`\n> https://exam", false), ["直しました。", { show: "場所は a.mjs", code: false }]);
+  assert.deepEqual(r.push("直しました。\n> 場所は `a.mjs`\n> https://exam", false), ["直しました。", { show: "場所は `a.mjs`", code: false }]);
   assert.deepEqual(r.push("ple.com/a\n\n次へ進みます。", true), [{ show: "https://example.com/a", code: false }, "次へ進みます。"]);
   assert.deepEqual(new Reader().push("> 了解", true), [{ show: "了解", code: false }]);
 });

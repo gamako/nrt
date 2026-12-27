@@ -1,7 +1,7 @@
 // 文字の処理だけ（通信なし）。test.mjs で確かめる
 
 /** 返事の文字を少しずつ受け取り、読み上げる文（文字列）と、画面にだけ出すもの（{ show, code }）に分ける。
-    「> 」で始まる行・コード・表は画面にだけ出す。URL は「リンク」と読む */
+    「> 」で始まる行・コード・表は画面にだけ出す（code でないものはマークダウンのまま渡し、画面で整える）。URL は「リンク」と読む */
 export class Reader {
   code = false; line = ""; now = "";
   push(delta, final) {
@@ -15,8 +15,9 @@ export class Reader {
   }
   take(line, out) {
     if (/^\s*(```|~~~)/.test(line)) { this.code = !this.code; return; }
-    if (this.code || /^\s*\|/.test(line)) return this.show(line, true, out);
-    if (/^\s*>/.test(line)) return this.show(line.replace(/^\s*(>\s?)+/, "").replace(/\*\*|`/g, ""), false, out);
+    if (this.code) return this.show(line, true, out);
+    if (/^\s*\|/.test(line)) return this.show(line, false, out);
+    if (/^\s*>/.test(line)) return this.show(line.replace(/^\s*(>\s?)+/, ""), false, out);
     if (/^\s*([-*_]\s*){3,}$/.test(line)) return;
     const text = line.replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/[^\s）)」]+/g, "リンク").replace(/[*`#|]/g, "").trim();
@@ -54,7 +55,7 @@ export const isNow = (s) => /^(今)?すぐ(に)?(渡して|送って|送信(し�
 export const typed = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").replace(/^[\s\/!#@&]+/, "").trim();
 
 const clock = (t) => new Date(t).toTimeString().slice(0, 8);
-const head = (s) => { const t = typed(s).replace(/[\[\]「」]/g, ""); return t.length > 25 ? t.slice(0, 25) + "…" : t; };
+const head = (s) => { const t = typed(s).replace(/[\[\]「」*`|]/g, "").trim(); return t.length > 25 ? t.slice(0, 25) + "…" : t; };
 /** 声の入力に付ける目印。話した時刻と、話し始めたときに読めていなかった文を伝える。
     screen は画面に出した文と時刻（古い順）、reading は話し始めたときに読み上げていた文 */
 export function voiceTag({ from, to, reading }, screen) {

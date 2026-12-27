@@ -18,6 +18,9 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 .bad{align-self:center;color:var(--bad);font-size:.9rem;padding:0}
 .ai span{border-radius:.3rem;transition:background .2s}.ai .now{background:var(--now)}.ai .cut{color:var(--dim)}
 .show{align-self:flex-start;max-width:100%;border-left:3px solid var(--line);border-radius:0;padding:.1rem .9rem;font-size:.92rem}.show a{color:inherit}
+.show:not(.code){white-space:normal}.show .line{white-space:pre-wrap}.show .h{font-weight:650;margin-top:.4rem}.show ul,.show ol{margin:.1rem 0;padding-left:1.5rem}.show hr{border:0;border-top:1px solid var(--line)}
+.show code{font:.9em ui-monospace,monospace;background:color-mix(in srgb,var(--ink) 9%,transparent);border-radius:.3rem;padding:.1em .35em}.show pre{font:.85rem/1.6 ui-monospace,monospace;margin:.4rem 0;overflow-x:auto}
+.show table{width:auto;margin:.4rem 0;white-space:normal}.show th,.show td{text-align:left;vertical-align:top;min-width:4.5rem}
 .code{font:.85rem/1.6 ui-monospace,monospace;white-space:pre;overflow-x:auto;overflow-wrap:normal}
 #float{position:absolute;left:0;right:0;bottom:.8rem;display:flex;gap:.6rem;justify-content:center;pointer-events:none}#float button{pointer-events:auto;background:var(--card);box-shadow:0 .1rem .6rem #0003;font-size:.9rem;padding:.35rem 1.1rem}#float [hidden]{display:none}#toask{border-color:light-dark(#b25a00,#ffb566)}
 #view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}.mark{outline:2px solid light-dark(#b25a00,#ffb566);outline-offset:.4rem;border-radius:.3rem}
@@ -114,14 +117,65 @@ function cut(list) {
   };
   list[0].parentNode.append(b); follow();
 }
-/** 読み上げないもの。続けて来たら 1 つにまとめる */
+const make = (tag, c = "") => { const e = document.createElement(tag); if (c) e.className = c; return e; };
+/** 行の中のマークダウン。HTML としては解釈しない */
+function inline(t, into) {
+  const re = /(`+)(.+?)\1|\*\*(.+?)\*\*|~~(.+?)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s）)」|]+)|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])/g;
+  let from = 0;
+  for (const m of t.matchAll(re)) {
+    into.append(t.slice(from, m.index)); from = m.index + m[0].length;
+    const [, , code, bold, del, label, href, url, em] = m;
+    const e = make(code ? "code" : bold ? "strong" : del ? "del" : em ? "em" : "a");
+    if (code) e.textContent = code; else if (url) e.textContent = url; else inline(bold ?? del ?? label ?? em, e);
+    if (href ?? url) { e.href = href ?? url; e.target = "_blank"; e.rel = "noopener noreferrer"; }
+    into.append(e);
+  }
+  into.append(t.slice(from)); return into;
+}
+const cells = (l) => l.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((x) => x.trim().replaceAll("\\|", "|"));
+/** マークダウンを画面の部品にする。改行はそのまま改行として出す */
+function markdown(text) {
+  const out = [], lines = text.split("\n");
+  let lists = []; // 開いている箇条書き（字下げの浅い順）
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], item = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/.exec(l);
+    if (/^\s*([-*_]\s*){3,}$/.test(l)) { lists = []; out.push(make("hr")); continue; }
+    if (item) {
+      const depth = item[1].length, tag = item[3] ? "ol" : "ul";
+      while (lists.length && lists.at(-1).depth > depth) lists.pop();
+      if (lists.at(-1)?.depth === depth && lists.at(-1).el.localName !== tag) lists.pop();
+      if (!lists.length || lists.at(-1).depth < depth) {
+        const el = make(tag), up = lists.at(-1)?.el.lastElementChild;
+        if (up) up.append(el); else out.push(el);
+        lists.push({ depth, el });
+      }
+      const li = inline(item[4], make("li")); if (item[3]) li.value = item[3]; lists.at(-1).el.append(li); continue;
+    }
+    lists = [];
+    const fence = /^\s*(```|~~~)/.exec(l)?.[1];
+    if (fence) {
+      const pre = make("pre"), body = [];
+      while (++i < lines.length && !lines[i].trim().startsWith(fence)) body.push(lines[i]);
+      pre.textContent = body.join("\n"); out.push(pre); continue;
+    }
+    if (/^\s*\|/.test(l) && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i + 1] ?? "")) {
+      const box = make("div", "wide"), table = make("table"), align = cells(lines[i + 1]).map((x) => (/^:.*:$/.test(x) ? "center" : x.endsWith(":") ? "right" : ""));
+      const row = (line, tag) => { const tr = make("tr"); cells(line).forEach((c, n) => { const e = inline(c, make(tag)); e.style.textAlign = align[n] ?? ""; tr.append(e); }); table.append(tr); };
+      row(l, "th"); i++;
+      while (/^\s*\|/.test(lines[i + 1] ?? "")) row(lines[++i], "td");
+      box.append(table); out.push(box); continue;
+    }
+    const head = /^\s*#{1,6}\s+(.*)$/.exec(l);
+    if (head || l.trim()) out.push(inline(head ? head[1] : l, make("div", head ? "h" : "line")));
+  }
+  return out;
+}
+/** 読み上げないもの。続けて来たら 1 つにまとめ、表などが途中まででも崩れないように全体を整え直す */
 function show(t, code) {
   const c = "m show" + (code ? " code" : "");
-  if (shown?.className !== c) { const p = add(c.slice(2), ""); shown = p; } else t = "\n" + t;
-  for (const part of t.split(/(https?:\/\/[^\s）)」|]+)/)) {
-    if (!/^https?:/.test(part)) { put(document.createTextNode(part), shown); continue; }
-    const a = document.createElement("a"); a.href = a.textContent = part; a.target = "_blank"; a.rel = "noopener noreferrer"; put(a, shown);
-  }
+  if (shown?.className !== c) { const p = make("div", c); reply = null; put(p); shown = p; p.raw = t; } else shown.raw += "\n" + t;
+  if (code) shown.textContent = shown.raw; else shown.replaceChildren(...markdown(shown.raw));
+  follow();
 }
 /** 話し声が無いときの状態 */
 function rest() {
