@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Reader, answer, isNow, isStop, operation, typed } from "./text.mjs";
+import { Reader, answer, isNow, isStop, operation, typed, voiceTag } from "./text.mjs";
 test("文に切る。コード・表は画面にだけ出す", () => {
   const r = new Reader();
   assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
@@ -30,4 +30,11 @@ test("同じ操作かどうか。説明文の違いは無視し、ほかの違�
   assert.notEqual(key({ command: "a" }), key({ command: "a", dangerouslyDisableSandbox: true }));
   assert.equal(operation("Bash", { command: "ls\npwd", timeout: 5 }).text, "ls\npwd\ntimeout: 5");
   assert.match(operation("mcp__x__send", { description: "本文" }).text, /本文/);
+});
+test("声の目印。話し始めた後に画面に出た文だけを、読めていないとする", () => {
+  const at = (s) => new Date(2026, 0, 1, 12, 0, s).getTime();
+  const screen = [{ time: at(1), text: "先に出た文です。" }, { time: at(8), text: "後から出た文です。" }, { time: at(9), text: "その次。" }];
+  assert.equal(voiceTag({ from: at(12), to: at(15) }, screen), "[声 12:00:12〜12:00:15]");
+  assert.equal(voiceTag({ from: at(5), to: at(10) }, screen), "[声 12:00:05〜12:00:10・話し始めたとき、「後から出た文です。」から後の文はまだ画面に出ていなかった]");
+  assert.match(voiceTag({ from: at(12), to: at(15), reading: "先に出た文です。" }, screen), /・「先に出た文です。」の読み上げ中に話し始めた\]$/);
 });

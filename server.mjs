@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { readFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { Reader, answer, isNow, isStop, operation, typed } from "./text.mjs";
+import { Reader, answer, isNow, isStop, operation, typed, voiceTag } from "./text.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.KOE_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.KOE_OWNER || 0);
@@ -82,51 +82,68 @@ setInterval(() => device?.write(": alive\n\n"), 15000);
 const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `${what}（${e.message}）` }); };
 
 // ---- 読み上げ
-let queue = [], epoch = 0, speaking = 0, audioId = 0;
-const audios = new Map();
+let queue = [], epoch = 0, speaking = 0, making = null, audioId = Date.now();
+const audios = new Map(), texts = new Map();
 const isSpeaking = () => speaking && Date.now() - speaking < 60000;
+const screen = []; // 画面に出した文と時刻
 /** 文字はすぐ画面に出し、声は後から同じ番号で送る。{ show } は画面にだけ出す */
 const say = (...items) => {
   if (!device) return;
   for (const x of items) {
+    screen.push({ time: Date.now(), text: x.show ?? x });
+    if (screen.length > 300) screen.shift();
     if (typeof x !== "string") { tell({ type: "show", text: x.show, code: x.code }); continue; }
-    queue.push({ id: ++audioId, text: x }); tell({ type: "text", id: audioId, text: x });
+    texts.set(++audioId, x);
+    if (texts.size > 1000) texts.delete(texts.keys().next().value);
+    queue.push({ id: audioId, text: x }); tell({ type: "text", id: audioId, text: x });
   }
 };
+/** 利用者の話が続いているか。息つぎの間や、渡す前の言葉があるときも含む。この間は読み上げを待たせる */
+const talking = () => isSpeaking() || hearing || segments.length > 0 || words !== "";
+/** 読み残しを捨てて、どれを捨てたかを画面に知らせる（「続きを読む」で読み直せる） */
+function drop() {
+  const ids = [...(making ? [making] : []), ...queue.map((q) => q.id)];
+  epoch++; queue = []; making = null;
+  if (ids.length) tell({ type: "cut", ids });
+}
 (async () => {
   for (;;) {
-    if (!queue.length || isSpeaking()) { await sleep(30); continue; }
+    if (!queue.length || talking()) { await sleep(30); continue; }
     const { id, text } = queue.shift(), mine = epoch;
+    making = id;
     try {
       const bytes = await voiceOf(text);
+      while (mine === epoch && talking()) await sleep(30);
       if (mine !== epoch) continue;
       audios.set(id, bytes);
       if (audios.size > 40) audios.delete(audios.keys().next().value);
       tell({ type: "say", id, text });
     } catch (e) { fail("声にできませんでした", e); }
+    if (mine === epoch) making = null;
   }
 })();
 
 // ---- 聞き取り → 言い終わりの判定 → 入力
-let words = "", segments = [], deadline = 0, addressed = true, lastReply = "";
+let spoken = null, segment = null; // words を話した時刻と、今の一区切りの始まり
+let hearing = false, words = "", segments = [], deadline = 0, addressed = true, lastReply = "";
 const herdr = (...args) => new Promise((ok, no) => execFile(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 10000 }, (e, out, err) => (e ? no(new Error((err || out || e.message).slice(0, 200))) : ok(out))));
 /** 渡さなかった言葉。画面で押されたら渡す */
 const ignored = new Map(); let ignoredId = Date.now();
-function ignore(text) {
-  ignored.set(++ignoredId, text);
+function ignore(text, spoken) {
+  ignored.set(++ignoredId, { text, spoken });
   if (ignored.size > 50) ignored.delete(ignored.keys().next().value);
   tell({ type: "ignored", id: ignoredId, text });
 }
-async function submit(text) {
+async function submit(text, spoken) {
   try {
-    if (isStop(text)) { await herdr("agent", "send-keys", pane, "esc"); tell({ type: "sent", text: "（止めました）" }); return; }
+    if (isStop(text)) { drop(); await herdr("agent", "send-keys", pane, "esc"); tell({ type: "sent", text: "（止めました）" }); return; }
     if (isNow(text)) { await now(); return; }
     const t = typed(text);
     if (!t) return;
     // 確認中に別の話を始めたら、確認は保留にして話を先に渡す
     if (pending) pending.done("hold");
     const queued = await working();
-    if (await enter("[声] " + t)) tell({ type: "sent", text: t, queued }); // 目印は、端末で打ったものと見分けるため
+    if (await enter(voiceTag(spoken, screen) + " " + t)) tell({ type: "sent", text: t, queued }); // 目印は、端末で打ったものと見分けるため
   } catch (e) { fail("入力できませんでした", e); }
 }
 const working = () => herdr("agent", "get", pane).then((o) => JSON.parse(o).result.agent.agent_status === "working", () => false);
@@ -151,7 +168,9 @@ async function enter(text) {
     await sleep(30);
     if (segments.length) {
       let text;
-      try { text = await hear(segments.shift()); } catch (e) { fail("聞き取れませんでした", e); continue; }
+      const { pcm, ...when } = segments.shift();
+      hearing = true;
+      try { text = await hear(pcm); } catch (e) { fail("聞き取れませんでした", e); continue; } finally { hearing = false; }
       if (!text) continue;
       if (pending) {
         const a = answer(text) ?? (isStop(text) ? "deny" : null);
@@ -159,6 +178,7 @@ async function enter(text) {
         if (a === "deny") { pending.done("deny"); continue; }
         if (a) { say("許可は、画面のボタンでお願いします。"); continue; }
       }
+      spoken = words ? { ...spoken, to: when.to } : when;
       words += text;
       tell({ type: "heard", text: words });
       if (isSpeaking()) continue;
@@ -175,7 +195,7 @@ async function enter(text) {
     }
     if (words && !isSpeaking() && Date.now() >= deadline) {
       const text = words; words = "";
-      if (addressed) await submit(text); else ignore(text);
+      if (addressed) await submit(text, spoken); else ignore(text, spoken);
     }
   }
 })();
@@ -286,19 +306,30 @@ http.createServer(async (req, res) => {
     }
     if (req.method !== "POST" || req.headers["x-koe"] !== "1") return end(403);
     if (url.pathname === "/hook") return await hook(JSON.parse(await body(req, 32e6)), res);
-    if (url.pathname === "/api/start") { speaking = Date.now(); epoch++; queue = []; return end(204); }
+    if (url.pathname === "/api/start") {
+      // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
+      if (!talking()) drop();
+      speaking = Date.now();
+      segment = { from: speaking, reading: texts.get(Number(url.searchParams.get("reading"))) };
+      return end(204);
+    }
+    if (url.pathname === "/api/read") {
+      const items = JSON.parse(await body(req, 1e5)).map((id) => ({ id, text: texts.get(id) })).filter((x) => x.text);
+      queue.push(...items);
+      return end(items.length ? 204 : 404);
+    }
     if (url.pathname === "/api/now") { await now(); return end(204); }
     if (url.pathname === "/api/answer") return end((await press(Number(url.searchParams.get("id")), url.searchParams.get("allow") === "1")) ? 204 : 404);
     if (url.pathname === "/api/pass") {
-      const id = Number(url.searchParams.get("id")), text = ignored.get(id);
-      if (!text) return end(404);
+      const id = Number(url.searchParams.get("id")), it = ignored.get(id);
+      if (!it) return end(404);
       ignored.delete(id); end(204);
-      return await submit(text);
+      return await submit(it.text, it.spoken);
     }
     if (url.pathname === "/api/segment") {
       const pcm = await body(req, 2e6);
       speaking = 0;
-      if (pcm.length >= 6400) segments.push(pcm.subarray(0, pcm.length & ~1));
+      if (pcm.length >= 6400) segments.push({ pcm: pcm.subarray(0, pcm.length & ~1), from: Date.now(), ...segment, to: Date.now() });
       return end(204);
     }
     end(404);

@@ -53,6 +53,15 @@ export const isNow = (s) => /^(今)?すぐ(に)?(渡して|送って|送信(し�
 /** 端末に入力する形にする。/ や ! で始まるコマンドにならないようにする */
 export const typed = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").replace(/^[\s\/!#@&]+/, "").trim();
 
+const clock = (t) => new Date(t).toTimeString().slice(0, 8);
+const head = (s) => { const t = typed(s).replace(/[\[\]「」]/g, ""); return t.length > 25 ? t.slice(0, 25) + "…" : t; };
+/** 声の入力に付ける目印。話した時刻と、話し始めたときに読めていなかった文を伝える。
+    screen は画面に出した文と時刻（古い順）、reading は話し始めたときに読み上げていた文 */
+export function voiceTag({ from, to, reading }, screen) {
+  const unseen = screen.find((x) => x.time > from - 1000); // 出て 1 秒では読めていない
+  return `[声 ${clock(from)}〜${clock(to)}` + (reading ? `・「${head(reading)}」の読み上げ中に話し始めた` : "")
+    + (unseen ? `・話し始めたとき、「${head(unseen.text)}」から後の文はまだ画面に出ていなかった` : "") + "]";
+}
 /** 許可の確認で画面に出す中身。Bash の説明文は Claude が書いた飾りなので除く */
 export function operation(tool, input = {}, cwd = "") {
   const { description, ...rest } = input;
