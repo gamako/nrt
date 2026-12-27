@@ -1,6 +1,6 @@
 #!/bin/bash
-# 声で話せる Claude Code を起動する（herdr のペインの中で）。引数はそのまま claude に渡す
-# nrt key だけは、Vercel AI Gateway の API キーの登録
+# 声で話せる Claude Code を起動する（herdr・Herdr Core・Rex・tmux の中で）。引数はそのまま claude に渡す
+# nrt key は Vercel AI Gateway の API キーの登録、nrt url は画面の URL の表示
 set -eu
 here=$(dirname "$(readlink -f "$0")")
 export NORITO_KEY_FILE=${NORITO_KEY_FILE:-$HOME/.config/norito/vercel-key}
@@ -18,22 +18,32 @@ if [ "${1:-}" = key ]; then
     echo "登録しました: $NORITO_KEY_FILE"
     exit
 fi
-[ -s "$NORITO_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
-[ -n "${HERDR_PANE_ID:-}" ] || { echo "herdr のペインの中で起動してください" >&2; exit 1; }
-# 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
-export NORITO_PASTES=${NORITO_PASTES:-$HOME/.cache/norito/pastes}
-(umask 077; mkdir -p "$NORITO_PASTES")
-# ログと、使った金額の記録
+# ログ・使った金額の記録・画面の合言葉
 export NORITO_STATE=${NORITO_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/norito}
 (umask 077; mkdir -p "$NORITO_STATE")
 export NORITO_PORT=${NORITO_PORT:-8790}
+# 画面を開くための合言葉。初めに 1 回だけ作り、使い回す（ブラウザは一度開けば覚える）
+[ -s "$NORITO_STATE/web-key" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr '+/' '-_' >"$NORITO_STATE/web-key")
+NORITO_WEB_KEY=$(cat "$NORITO_STATE/web-key")
+url="http://localhost:$NORITO_PORT/?key=$NORITO_WEB_KEY"
+if [ "${1:-}" = url ]; then echo "$url"; exit; fi
+[ -s "$NORITO_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
+# 声の言葉を入力する先（自分のいるペイン）
+NORITO_TERMINAL=$(node "$here/terminals.mjs") || exit 1
+export NORITO_TERMINAL
+# 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
+export NORITO_PASTES=${NORITO_PASTES:-$HOME/.cache/norito/pastes}
+(umask 077; mkdir -p "$NORITO_PASTES")
 if (exec 3<>"/dev/tcp/127.0.0.1/$NORITO_PORT") 2>/dev/null; then
     echo "ポート $NORITO_PORT は使用中です（NORITO_PORT で変えられます）" >&2; exit 1
 fi
+# 合言葉は、ほかの人にも見えるコマンドの引数には書かず、環境変数とファイルで渡す
+export NORITO_WEB_KEY
+(umask 077; echo "x-norito: $NORITO_WEB_KEY" >"$NORITO_STATE/hook-header")
 # この後 exec するので、$$ が claude の番号になる。claude が終われば server も終わる
 NORITO_OWNER=$$ node "$here/server.mjs" >>"$NORITO_STATE/norito.log" 2>&1 </dev/null &
-hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-norito":"1"},"timeout":%s}]}]' "$NORITO_PORT" "$1"; }
-# 始まった会話の記録の場所を知らせる（前の会話を画面に出すため）。server の用意ができるまで少し待つ
-begin=$(printf '[{"hooks":[{"type":"command","command":"curl -s -o /dev/null -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H x-norito:1 --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NORITO_PORT")
-settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s}}' "$NORITO_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)")
+hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-norito":"$NORITO_WEB_KEY"},"allowedEnvVars":["NORITO_WEB_KEY"],"timeout":%s}]}]' "$NORITO_PORT" "$1"; }
+# 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す。server の用意ができるまで少し待つ
+begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NORITO_STATE/hook-header\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NORITO_PORT")
+settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NORITO_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
 exec claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion

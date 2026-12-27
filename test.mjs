@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Reader, answer, history, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { choose } from "./terminals.mjs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
   assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
@@ -68,4 +69,12 @@ test("会話の記録を、画面に出す発言に直す", () => {
   assert.deepEqual(history(j), [{ me: "これ見て", files: ["/p/1.png"] }, { ai: ["見ました。直せそうです。", { show: "補足", code: false }] },
     { me: "続けて", files: [] }, { ai: [{ show: "**はい**", code: false, main: true }] }, { me: "打った [画像 a]", files: [] }]);
   assert.equal(history(j, 2).length, 2);
+});
+test("送り先は一番内側の道具。環境変数だけでは決めない", () => {
+  const env = { HERDR_PANE_ID: "w1:p1", TMUX_PANE: "%3" };
+  assert.deepEqual(choose(["bash", "tmux: server", "systemd"], env), { kind: "tmux", id: "%3" });
+  assert.deepEqual(choose(["bash", "herdr", "tmux: server"], env), { kind: "herdr", id: "w1:p1" });
+  assert.deepEqual(choose(["zsh", "herdr-core"], { ...env, HC_TERMINAL_ID: "t7" }), { kind: "herdr-core", id: "t7" });
+  assert.equal(choose(["bash", "rex"], env), null); // 内側が分かっても、場所が分からなければ送らない
+  assert.equal(choose(["bash", "systemd"], env), null); assert.deepEqual(choose([], { REX_BLOCK: "block:1" }), { kind: "rex", id: "block:1" });
 });

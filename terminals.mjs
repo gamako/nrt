@@ -1,0 +1,95 @@
+// Claude Code が動いている端末へ、文字とキーを送る。端末の道具（herdr・Herdr Core・Rex・tmux）の違いは、ここだけに置く。
+// 道具を足すときは KINDS に 1 つ足す
+import { execFile, execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+/** コマンドを実行して出力を返す。input は標準入力に渡す */
+const run = (file, args, { input, timeout = 10000 } = {}) => new Promise((ok, no) => {
+  const p = execFile(file, args, { timeout }, (e, out, err) => (e ? no(new Error((err || out || e.message).slice(0, 200))) : ok(out)));
+  p.stdin.on("error", () => {}); p.stdin.end(input);
+});
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** env: 自分の場所が入る環境変数。process: 親をたどって見分けるための、道具のサーバーの名前。
+    paste は貼り付けだけ（Enter は keys で押す）。submit があれば、貼り付けと Enter をまとめて行う。
+    keys の名前は esc・enter・ctrl+x の形。status があれば working・blocked などを返す。無ければ screen とフックで判断する */
+export const KINDS = {
+  herdr: {
+    env: "HERDR_PANE_ID", process: /^herdr$/,
+    make: (id, bin = process.env.HERDR_BIN_PATH || "herdr") => ({
+      submit: (text) => run(bin, ["agent", "prompt", id, text]),
+      keys: (...k) => run(bin, ["agent", "send-keys", id, ...k]),
+      status: async () => JSON.parse(await run(bin, ["agent", "get", id])).result.agent.agent_status,
+    }),
+  },
+  "herdr-core": {
+    env: "HC_TERMINAL_ID", process: /^(herdr-core|hc)$/,
+    make: (id, bin = process.env.NORITO_HC || "hc") => ({
+      submit: (text) => run(bin, ["send", id, text], { timeout: 70000 }), // 人が打ちかけの文を、最長 60 秒待つ
+      keys: (...k) => run(bin, ["keys", id, ...k]),
+      screen: () => run(bin, ["read", id]),
+    }),
+  },
+  rex: {
+    env: "REX_BLOCK", process: /^rex$/,
+    make: (id) => ({
+      paste: (text) => run("rex", ["send", "-b", id], { input: `\x1b[200~${text}\x1b[201~` }),
+      keys: (...k) => run("rex", ["send-key", "-b", id, ...k.map((x) => (x === "esc" ? "escape" : x))]),
+      screen: () => run("rex", ["capture", "-b", id, "--trim"]),
+    }),
+  },
+  tmux: {
+    env: "TMUX_PANE", process: /^tmux(: server)?$/,
+    make: (id) => ({
+      paste: async (text) => { const b = "norito-" + process.pid; await run("tmux", ["load-buffer", "-b", b, "-"], { input: text }); await run("tmux", ["paste-buffer", "-p", "-d", "-b", b, "-t", id]); },
+      keys: (...k) => run("tmux", ["send-keys", "-t", id, ...k.map((x) => ({ esc: "Escape", enter: "Enter" })[x] ?? x.replace("ctrl+", "C-"))]),
+      screen: () => run("tmux", ["capture-pane", "-p", "-t", id]),
+    }),
+  },
+};
+
+/** 入れ子のときは、一番内側（親をたどって最初に会う道具）に送る。環境変数は外側の分も引き継がれるので、それだけでは決めない。
+    names は親のプログラムの名前（近い順） */
+export function choose(names, env) {
+  for (const n of names) for (const [kind, k] of Object.entries(KINDS)) if (k.process.test(n)) return env[k.env] ? { kind, id: env[k.env] } : null;
+  const set = Object.entries(KINDS).filter(([, k]) => env[k.env]);
+  return set.length === 1 ? { kind: set[0][0], id: env[set[0][1].env] } : null; // 親が見えないときは、候補が 1 つのときだけ
+}
+function parents(pid) {
+  const names = [];
+  for (let i = 0; pid > 1 && i < 50; i++) {
+    let line; try { line = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], { encoding: "utf8" }); } catch { break; }
+    const [, up, name] = /^\s*(\d+)\s+(.*?)\s*$/.exec(line) ?? []; if (!up) break;
+    names.push(name.replace(/^-|^.*\//g, "")); pid = Number(up);
+  }
+  return names;
+}
+
+/** 確認の画面が出ているか。出ている間に文字や Enter を送ると、答えたことになってしまう */
+export const isDialog = (screen) => /^\s*[│|]?\s*❯\s*\d+\.\s|Esc to cancel|Enter to (confirm|select)/im.test(screen.trimEnd().split("\n").slice(-25).join("\n"));
+
+/** 送り先。busy は、道具が作業中かどうかを教えてくれないときに使う（フックで知ったもの） */
+export function open({ kind, id }, busy) {
+  const t = KINDS[kind].make(id);
+  const blocked = async () => (t.status ? (await t.status()) === "blocked" : isDialog(await t.screen()));
+  return {
+    name: `${kind} ${id}`, keys: t.keys, blocked,
+    working: () => (t.status ? t.status().then((s) => s === "working", () => false) : Promise.resolve(busy())),
+    /** 言葉を渡す。確認の画面が出ているときは渡さず、agent_blocked で失敗する */
+    async prompt(text) {
+      text = text.replace(/[\p{Cc}]+/gu, " ");
+      if (!t.status && await blocked()) throw new Error("agent_blocked");
+      if (t.submit) return void await t.submit(text);
+      await t.paste(text); await sleep(200); // 貼り付けの処理が終わってから Enter を押す
+      if (await blocked()) throw new Error("確認の画面が出たので、Enter を押しませんでした。端末に言葉が残っています");
+      await t.keys("enter");
+    },
+  };
+}
+
+// nrt から: 送り先を「道具 番号」の形で出す
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const t = choose(parents(process.ppid), process.env);
+  if (!t) { console.error("herdr・Herdr Core・Rex・tmux のどれかの中で起動してください（入れ子のときは、一番内側の場所が分かりませんでした）"); process.exit(1); }
+  console.log(`${t.kind} ${t.id}`);
+}

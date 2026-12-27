@@ -6,7 +6,7 @@
   "type": "module",
   "private": true,
   "bin": { "nrt": "nrt" },
-  "files": ["nrt", "server.mjs", "text.mjs", "voice-prompt.md", "web"],
+  "files": ["nrt", "server.mjs", "text.mjs", "terminals.mjs", "voice-prompt.md", "web"],
   "scripts": { "test": "node --test" },
   "engines": { "node": ">=22" }
 }

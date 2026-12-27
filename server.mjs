@@ -1,13 +1,14 @@
-// 声と Claude Code の間に立つ。ブラウザ ⇄ ここ ⇄ herdr（入力）・フック（返事）
+// 声と Claude Code の間に立つ。ブラウザ ⇄ ここ ⇄ 端末の道具（入力）・フック（返事）
 import http from "node:http";
-import { execFile } from "node:child_process";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, appendFileSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { Reader, answer, history, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { open } from "./terminals.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const port = Number(process.env.NORITO_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.NORITO_OWNER || 0);
+const port = Number(process.env.NORITO_PORT || 8790), owner = Number(process.env.NORITO_OWNER || 0);
 const key = readFileSync(process.env.NORITO_KEY_FILE || homedir() + "/.config/norito/vercel-key", "utf8").trim();
 const voicevox = process.env.NORITO_VOICEVOX_URL || "http://127.0.0.1:50021";
 const speaker = process.env.NORITO_SPEAKER || "3", speed = Number(process.env.NORITO_SPEED || 1.3);
@@ -149,7 +150,9 @@ function attach(bytes, isText) {
 // ---- 聞き取り → 言い終わりの判定 → 入力
 let spoken = null, segment = null; // words を話した時刻と、今の一区切りの始まり
 let hearing = false, words = "", segments = [], deadline = 0, addressed = true, lastReply = "";
-const herdr = (...args) => new Promise((ok, no) => execFile(process.env.HERDR_BIN_PATH || "herdr", args, { timeout: 10000 }, (e, out, err) => (e ? no(new Error((err || out || e.message).slice(0, 200))) : ok(out))));
+let turn = false; // Claude が作業中か（フックで知る）
+const [kind, ...place] = (process.env.NORITO_TERMINAL ?? "").split(" ");
+const terminal = open({ kind, id: place.join(" ") }, () => turn);
 /** 渡さなかった言葉。画面で押されたら渡す */
 const ignored = new Map(); let ignoredId = Date.now();
 function ignore(text, spoken) {
@@ -159,13 +162,13 @@ function ignore(text, spoken) {
 }
 async function submit(text, spoken) {
   try {
-    if (isStop(text)) { drop(); await herdr("agent", "send-keys", pane, "esc"); tell({ type: "sent", text: "（止めました）" }); return; }
+    if (isStop(text)) { drop(); await terminal.keys("esc"); tell({ type: "sent", text: "（止めました）" }); return; }
     if (isNow(text)) { await now(); return; }
     const t = typed(text);
     if (!t) return;
     // 確認中に別の話を始めたら、確認は保留にして話を先に渡す
     if (pending) pending.done("hold");
-    const queued = await working();
+    const queued = await terminal.working();
     const pasted = attached; attached = [];
     let ok = false;
     try { ok = await enter([voiceTag(spoken, screen, quiet), t, ...pasted.map((id) => `[${pastes.get(id).type === "txt" ? "文章" : "画像"} ${pastes.get(id).path}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
@@ -173,17 +176,16 @@ async function submit(text, spoken) {
     if (ok) tell({ type: "sent", text: t, queued, pastes: listed(pasted) });
   } catch (e) { fail("入力できませんでした", e); }
 }
-const working = () => herdr("agent", "get", pane).then((o) => JSON.parse(o).result.agent.agent_status === "working", () => false);
 /** 作業中に渡した言葉はキューで待つ。それをすぐ渡すキー（chat:sendNow）を押す。
     コマンドの実行中なら裏に回して続き、文を書いている途中なら中断する */
 async function now() {
-  if (await working()) await herdr("agent", "send-keys", pane, "ctrl+x", "ctrl+s");
+  if (await terminal.working()) await terminal.keys("ctrl+x", "ctrl+s");
   tell({ type: "now" });
 }
 /** 端末に入力する。確認画面が閉じるまで少し待つ。閉じなければ false */
 async function enter(text) {
   for (let i = 0; ; i++) {
-    try { await herdr("agent", "prompt", pane, text); return true; } catch (e) {
+    try { await terminal.prompt(text); return true; } catch (e) {
       if (!e.message.includes("agent_blocked")) throw e;
       if (i >= 10) { say("端末で確認待ちです。先にそちらで答えてください。"); return false; }
       await sleep(300);
@@ -228,13 +230,13 @@ async function enter(text) {
 })();
 
 // ---- フック
-/** 端末で答えても、フックの接続は切れない（2.1.353 で確認）。確認画面が消えたことを herdr の状態で知る */
+/** 端末で答えても、フックの接続は切れない（2.1.353 で確認）。確認画面が消えたことを、端末の様子で知る */
 async function watchTerminal(ok) {
   const mine = pending;
   let shown = false;
   while (pending === mine) {
     await sleep(500);
-    const blocked = await herdr("agent", "get", pane).then((o) => JSON.parse(o).result.agent.agent_status === "blocked", () => shown);
+    const blocked = await terminal.blocked().catch(() => shown);
     if (shown && !blocked) return ok("closed");
     shown ||= blocked;
   }
@@ -264,6 +266,9 @@ async function hook(h, res) {
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
   if (h.transcript_path) transcript = h.transcript_path;
   if (h.session_id && h.session_id !== session) { session = h.session_id; tellSpend(); tell({ type: "session" }); }
+  if (h.hook_event_name === "SessionStart") return res.writeHead(200, { "content-type": "application/json" }).end(["startup", "resume"].includes(h.source) ? JSON.stringify({ systemMessage: "norito の画面: " + pageUrl() }) : "");
+  if (h.hook_event_name === "UserPromptSubmit") { turn = true; return nothing(); }
+  if (["Stop", "StopFailure", "Interrupt"].includes(h.hook_event_name)) turn = false;
   if (h.hook_event_name === "MessageDisplay") {
     nothing();
     if (!readers.has(h.message_id)) { readers.set(h.message_id, new Reader()); tell({ type: "message" }); } // 発言ごとに吹き出しを分ける
@@ -323,12 +328,30 @@ async function body(req, max) {
   for await (const c of req) { n += c.length; if (n > max) throw new Error("too large"); parts.push(c); }
   return Buffer.concat(parts);
 }
+/** 合言葉。初めは URL で受け取り、あとはブラウザが覚えたもの（Cookie）で見る。フックはヘッダーで送る */
+const webKey = process.env.NORITO_WEB_KEY ?? "", cookie = "norito_" + port;
+if (webKey.length < 20) throw new Error("NORITO_WEB_KEY がありません。nrt から起動してください");
+const openedFile = (process.env.NORITO_STATE || homedir() + "/.local/state/norito") + "/opened"; // 最後に開かれた合言葉の印。中身は合言葉のハッシュ
+const mark = createHash("sha256").update(webKey).digest("hex");
+/** Claude Code の中に出す画面の URL。一度開いた後は、合言葉を出さない */
+function pageUrl() {
+  let seen = ""; try { seen = readFileSync(openedFile, "utf8"); } catch { /* まだ開いていない */ }
+  return seen === mark ? `http://localhost:${port}/（別のブラウザで開くときは、端末で nrt url）` : `http://localhost:${port}/?key=${webKey}`;
+}
+const isKey = (s) => { const a = Buffer.from(s ?? ""), b = Buffer.from(webKey); return a.length === b.length && timingSafeEqual(a, b); };
+const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith(cookie + "=") && isKey(c.slice(cookie.length + 1)));
 http.createServer(async (req, res) => {
   const end = (code) => res.writeHead(code).end();
   try {
     // よそのページや、名前をすり替えたページから使わせない
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? "")) return end(403);
     const url = new URL(req.url, "http://localhost");
+    if (req.method === "GET" && url.pathname === "/" && isKey(url.searchParams.get("key"))) {
+      writeFileSync(openedFile, mark, { mode: 0o600 });
+      return res.writeHead(303, { location: "/", "set-cookie": `${cookie}=${webKey}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+    }
+    if (req.method === "POST" && url.pathname === "/hook" ? !isKey(req.headers["x-norito"]) : !hasCookie(req))
+      return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>norito</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
@@ -357,7 +380,7 @@ http.createServer(async (req, res) => {
       }
       return end(404);
     }
-    if (req.method !== "POST" || req.headers["x-norito"] !== "1") return end(403);
+    if (req.method !== "POST" || !req.headers["x-norito"]) return end(403);
     if (url.pathname === "/hook") return await hook(JSON.parse(await body(req, 32e6)), res);
     if (url.pathname === "/api/start") {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
@@ -404,4 +427,4 @@ http.createServer(async (req, res) => {
     }
     end(404);
   } catch (e) { log("request", e.message); if (!res.headersSent) end(500); }
-}).listen(port, "127.0.0.1", () => log(`http://localhost:${port}/ pane ${pane}`));
+}).listen(port, "127.0.0.1", () => log(`http://localhost:${port}/ ${terminal.name}`));
