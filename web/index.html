@@ -1,0 +1,239 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>声で Claude Code</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#171816);--card:light-dark(#fff,#232522);--ink:light-dark(#22241f,#e9eae4);--dim:light-dark(#666a60,#a0a499);
+--line:light-dark(#dddcd4,#383b36);--me:light-dark(#dcebdc,#2b4532);--now:light-dark(#fff0b3,#5a4d16);--bad:light-dark(#b3261e,#ffb4ab);--c:var(--dim)}
+[data-state=listen]{--c:light-dark(#2f7d4a,#7fcf98)}[data-state=hear]{--c:light-dark(#1767b0,#86c1ff)}[data-state=think]{--c:light-dark(#7a52b3,#c6a6f5)}
+[data-state=speak]{--c:light-dark(#4d7a12,#b4dc6a)}[data-state=ask]{--c:light-dark(#b25a00,#ffb566)}[data-state=bad]{--c:var(--bad)}
+*{box-sizing:border-box}body{font:17px/1.75 system-ui,sans-serif;margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink)}
+#log{flex:1;overflow-y:auto;overscroll-behavior:contain}#log>div{max-width:44rem;margin:0 auto;padding:1.2rem 1rem;display:flex;flex-direction:column;gap:.8rem}
+#list:empty::before{content:"下のボタンを押して、話しかけてください。";color:var(--dim);text-align:center;margin-top:30vh}
+.m{margin:0;max-width:88%;padding:.6rem 1rem;border-radius:1.1rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:.3rem}
+.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:.3rem}
+button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:500;padding:.15rem .9rem}
+.note{align-self:center;color:var(--dim);font-size:.85rem;padding:0;text-align:center}.pass{border-radius:1rem;padding:.35rem 1rem;font-weight:400}.pass:disabled{opacity:.5;cursor:default}
+.bad{align-self:center;color:var(--bad);font-size:.9rem;padding:0}
+.ai span{border-radius:.3rem;transition:background .2s}.ai .now{background:var(--now)}.ai .cut{color:var(--dim)}
+.show{align-self:flex-start;max-width:100%;border-left:3px solid var(--line);border-radius:0;padding:.1rem .9rem;font-size:.92rem}.show a{color:inherit}
+.code{font:.85rem/1.6 ui-monospace,monospace;white-space:pre;overflow-x:auto;overflow-wrap:normal}
+#float{position:absolute;left:0;right:0;bottom:.8rem;display:flex;gap:.6rem;justify-content:center;pointer-events:none}#float button{pointer-events:auto;background:var(--card);box-shadow:0 .1rem .6rem #0003;font-size:.9rem;padding:.35rem 1.1rem}#float [hidden]{display:none}#toask{border-color:light-dark(#b25a00,#ffb566)}
+#view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}.mark{outline:2px solid light-dark(#b25a00,#ffb566);outline-offset:.4rem;border-radius:.3rem}
+.ask{padding:.8rem 1rem;border:2px solid light-dark(#b25a00,#ffb566);border-radius:1rem;background:var(--card)}.ask.held{border:1px dashed var(--dim)}
+.ask b{display:block}.ask pre{margin:.5rem 0;max-height:12rem;overflow:auto;font:.85rem/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.ask div{display:flex;gap:.6rem;justify-content:flex-end}
+#mute[hidden]{display:none}@media(max-width:34rem){#bar{flex-wrap:wrap}#text{flex-basis:60%}}
+footer{border-top:1px solid var(--line);background:var(--card);padding:.8rem 1rem max(.8rem,env(safe-area-inset-bottom))}
+footer>*{max-width:42rem;margin:0 auto}#bar{display:flex;align-items:center;gap:1rem}
+#orb{flex:none;width:2.2rem;height:2.2rem;display:grid;place-items:center}
+#orb i{width:1.3rem;height:1.3rem;border-radius:50%;background:var(--c);transform:scale(var(--level,1));box-shadow:0 0 0 .3rem color-mix(in srgb,var(--c) 22%,transparent)}
+[data-state=think] #orb i{animation:p 1.2s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
+#text{flex:1;min-width:0}#state{font-weight:650;color:var(--c);line-height:1.5}#heard{line-height:1.5;max-height:4.5em;overflow-y:auto;overflow-wrap:anywhere}#heard:empty{display:none}
+button{flex:none;font:inherit;font-weight:600;padding:.6rem 1.3rem;border-radius:2rem;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
+[data-state=off] #go,#mute.off{background:light-dark(#2f7d4a,#7fcf98);color:light-dark(#fff,#132018);border-color:transparent}
+button:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+small{display:block;color:var(--dim);font-size:.75rem;line-height:1.5;margin-top:.6rem}
+@media(prefers-reduced-motion:reduce){#orb i{animation:none!important;transform:none}}
+</style>
+<body data-state="off">
+<div id="view"><main id="log"><div id="list"></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
+<footer><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div><div id="heard"></div></div><button id="mute" hidden>マイクを止める</button><button id="go">声で話す</button></div>
+<small>声: VOICEVOX:ずんだもん。話している間の声は文字にするため外（Vercel・Microsoft）に送られます。</small></footer>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = (kind, t) => { document.body.dataset.state = kind; if ($("state").textContent !== t) $("state").textContent = t; };
+let muted = false, busy = false, on = false, ctx, stream, mic, meter, live, wake, pcm = [], round = 0, at = 0, nodes = [], chain = Promise.resolve();
+let talking = false, reply = null, shown = null, waiting = [], idle = 0;
+const spans = new Map();
+
+// ---- 会話の表示。新しいものが下。上に戻って読んでいる間は動かさない
+function put(el, parent = $("list")) {
+  parent.append(el);
+  while ($("list").childElementCount > 200) $("list").querySelector(":scope>:not(.ask)").remove();
+  follow();
+}
+const jump = (top) => $("log").scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+let bottom = true; // 一番下を見ているか
+const far = () => { const l = $("log"), d = l.scrollHeight - l.scrollTop - l.clientHeight; bottom = d < 80; $("down").hidden = d < 150; away(); };
+$("log").onscroll = far;
+// 確認の欄が出て狭くなっても、一番下を見ていたなら一番下のままにする
+const follow = () => { if (bottom) $("log").scrollTop = $("log").scrollHeight; far(); };
+new ResizeObserver(follow).observe($("log"));
+/** 画面の外にある、答えていない確認へ飛ぶボタン。急ぐもの（保留でないもの）を先にする */
+let target = null;
+function away() {
+  const l = $("log").getBoundingClientRect(), out = [...document.querySelectorAll(".ask")].filter((c) => { const r = c.getBoundingClientRect(); return r.bottom < l.top + 40 || r.top > l.bottom - 40; });
+  target = out.find((c) => !c.classList.contains("held")) ?? out.at(-1);
+  $("toask").hidden = !target;
+  if (target) $("toask").textContent = (target.getBoundingClientRect().top < l.top ? "↑" : "↓") + " 許可の確認へ" + (out.length > 1 ? `（${out.length} 件）` : "");
+}
+$("toask").onclick = () => {
+  const c = target, l = $("log"); if (!c?.isConnected) return;
+  jump(l.scrollTop + c.getBoundingClientRect().top - l.getBoundingClientRect().top - 60);
+  c.classList.add("mark"); setTimeout(() => c.classList.remove("mark"), 2500);
+};
+$("down").onclick = () => jump($("log").scrollHeight);
+function add(c, t) { const p = document.createElement("p"); p.className = "m " + c; p.textContent = t; reply = shown = null; put(p); return p; }
+function sentence(t) {
+  if (!reply?.isConnected) reply = add("ai", "");
+  const s = document.createElement("span"); s.textContent = t; put(s, reply); waiting.push(s); return s;
+}
+/** 読み上げないもの。続けて来たら 1 つにまとめる */
+function show(t, code) {
+  const c = "m show" + (code ? " code" : "");
+  if (shown?.className !== c) { const p = add(c.slice(2), ""); shown = p; } else t = "\n" + t;
+  for (const part of t.split(/(https?:\/\/[^\s）)」|]+)/)) {
+    if (!/^https?:/.test(part)) { put(document.createTextNode(part), shown); continue; }
+    const a = document.createElement("a"); a.href = a.textContent = part; a.target = "_blank"; a.rel = "noopener noreferrer"; put(a, shown);
+  }
+}
+/** 話し声が無いときの状態 */
+function rest() {
+  clearTimeout(idle); $("heard").textContent = "";
+  if (!on) return;
+  const off = muted ? "（マイクは停止中）" : "";
+  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています" + off); else if (nodes.length) state("speak", "話しています" + off); else if (busy) state("think", "考えています" + off); else if (muted) state("mute", "マイクを止めています"); else state("listen", "聞いています");
+}
+/** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
+function hearing(t, words) { state("hear", t); if (words != null) $("heard").textContent = words; clearTimeout(idle); idle = setTimeout(rest, 8000); }
+
+const post = (path, body) => fetch(path, { method: "POST", headers: { "x-koe": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
+function playing() { mic?.port.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); }
+function hush() {
+  round++; at = 0; chain = Promise.resolve();
+  for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
+  for (const s of waiting.splice(0)) { clearTimeout(s.timer); s.classList.remove("now"); s.classList.add("cut"); }
+  playing();
+}
+function play(id, span) {
+  const mine = round, bytes = fetch("/api/audio?id=" + id).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  bytes.catch(() => {});
+  const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); };
+  chain = chain.then(async () => {
+    const buffer = await ctx.decodeAudioData(await bytes);
+    if (mine !== round) return;
+    const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(ctx.destination);
+    at = Math.max(at, ctx.currentTime + 0.05); n.start(at);
+    span.timer = setTimeout(() => span.classList.add("now"), (at - ctx.currentTime) * 1000);
+    at += buffer.duration;
+    nodes.push(n); playing(); n.onended = () => { finish(); nodes = nodes.filter((x) => x !== n); playing(); };
+  }).catch((e) => { finish(); if (mine === round) add("bad", "鳴らせませんでした: " + e.message); });
+}
+const got = {
+  // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
+  ready: () => { const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); rest(); },
+  heard: (m) => hearing("聞き取り中", m.text),
+  waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
+  sent: (m) => { const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); if (m.queued && !note) waitTurn(p); rest(); },
+  now: () => { unqueue(); rest(); },
+  ignored: (m) => {
+    const p = add("note", m.id ? "" : "渡さなかった言葉: " + m.text);
+    if (m.id) {
+      const b = document.createElement("button"); b.className = "m note pass"; b.textContent = "渡さなかった言葉: " + m.text + "（押すと渡す）";
+      b.onclick = async () => {
+        b.disabled = true;
+        const r = await post("/api/pass?id=" + m.id);
+        if (r?.ok) b.textContent = "後から渡した言葉: " + m.text; else if (r) add("bad", "もう渡せません。もう一度話してください。"); else b.disabled = false;
+      };
+      put(b, p);
+    }
+    rest();
+  },
+  ask: (m) => { ask(m); if (document.body.dataset.state !== "hear") rest(); },
+  answered: (m) => { busy = m.busy || busy; settle(m.id, m.text); rest(); },
+  text: (m) => { spans.set(m.id, sentence(m.text)); },
+  show: (m) => show(m.text, m.code),
+  say: (m) => { play(m.id, spans.get(m.id) ?? sentence(m.text)); spans.delete(m.id); },
+  done: () => { unqueue(); busy = false; playing(); },
+  error: (m) => { add("bad", m.text); rest(); },
+  taken: () => { stop(); state("off", "ほかの画面が使い始めました"); },
+};
+/** 作業中に話した言葉。順番を待たずに渡すボタンを付ける */
+function waitTurn(p) {
+  const b = document.createElement("button"); b.className = "now"; b.textContent = "順番待ち・今すぐ渡す";
+  b.onclick = async () => { b.disabled = true; const r = await post("/api/now"); if (r && !r.ok) add("bad", "すぐには渡せませんでした。順番が来たら渡ります。"); if (!r?.ok) b.disabled = false; };
+  put(b, p);
+}
+const unqueue = () => { for (const b of document.querySelectorAll("button.now")) b.remove(); };
+const cardOf = (id) => $("list").querySelector(`[data-id="${id}"]`);
+/** 答えた確認は、その場所で 1 行にする */
+function settle(id, text) {
+  const c = cardOf(id); if (!c) return add("note", text);
+  const p = document.createElement("p"); p.className = "m note"; p.textContent = text + " " + c.dataset.what; c.replaceWith(p); follow();
+}
+/** 許可の確認。会話の中に置き、保留になっても同じ場所で後から答えられる */
+function ask(m) {
+  const c = document.createElement("div"), b = document.createElement("b"), pre = document.createElement("pre"), row = document.createElement("div");
+  c.className = "ask" + (m.held ? " held" : ""); c.dataset.id = m.id; c.dataset.what = m.tool + ": " + m.text.replace(/\s+/g, " ").slice(0, 60);
+  b.textContent = (m.held ? "保留中: " : "許可しますか？ ") + m.tool; pre.textContent = m.text; pre.tabIndex = 0;
+  const buttons = [["断る", 0], ["許可", 1]].map(([t, allow]) => {
+    const x = document.createElement("button"); x.textContent = t; x.disabled = true;
+    x.onclick = async () => {
+      for (const y of buttons) y.disabled = true;
+      const r = await post(`/api/answer?id=${m.id}&allow=${allow}`);
+      if (r?.ok) return;
+      if (r) { settle(m.id, "（もう終わった確認）"); rest(); } else for (const y of buttons) y.disabled = false;
+    };
+    setTimeout(() => { x.disabled = false; }, 700); // 出た瞬間の押し間違いを防ぐ
+    return x;
+  });
+  row.append(...buttons); c.append(b, pre, row);
+  const old = cardOf(m.id);
+  if (old) old.replaceWith(c); else { reply = shown = null; put(c); }
+  follow();
+}
+/** 丸の大きさで、マイクに声が入っていることを見せる */
+function level() {
+  if (!meter) return $("orb").style.removeProperty("--level");
+  const a = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(a);
+  $("orb").style.setProperty("--level", Math.min(1.6, 0.8 + Math.sqrt(a.reduce((n, x) => n + x * x, 0) / a.length) * 8).toFixed(2));
+  requestAnimationFrame(level);
+}
+async function openMic() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  if (!on) { closeMic(); return; }
+  const node = mic = new AudioWorkletNode(ctx, "mic");
+  mic.port.onmessage = ({ data }) => {
+    if (node !== mic) return; // 止めた後に届いた分は使わない
+    if (data instanceof ArrayBuffer) return pcm.push(data);
+    if (data.type === "start") { talking = true; pcm = []; hush(); post("/api/start"); hearing("聞き取り中"); clearTimeout(idle); }
+    else { talking = false; post("/api/segment", new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
+  };
+  const source = ctx.createMediaStreamSource(stream);
+  source.connect(mic);
+  meter = ctx.createAnalyser(); meter.fftSize = 512; source.connect(meter); level();
+}
+/** マイクそのものを閉じる。話している途中の分は送らずに捨てる */
+function closeMic() {
+  for (const t of stream?.getTracks() ?? []) t.stop();
+  mic?.disconnect(); stream = mic = meter = undefined; pcm = [];
+  if (talking) { talking = false; post("/api/segment", new Blob()); } // 「話し中」をサーバーに解かせる
+}
+/** マイクだけ止める。返事の表示と読み上げは続く */
+$("mute").onclick = async () => {
+  $("mute").disabled = true;
+  if (!muted) { muted = true; closeMic(); }
+  else try { await openMic(); muted = false; } catch (e) { add("bad", "マイクを使えませんでした: " + e.message); }
+  $("mute").disabled = false; showMute(); rest();
+};
+function showMute() { $("mute").textContent = muted ? "マイクを使う" : "マイクを止める"; $("mute").classList.toggle("off", muted); }
+async function start() {
+  on = true; $("go").textContent = "終わる"; state("think", "準備しています");
+  try {
+    ctx = new AudioContext(); await ctx.resume();
+    await ctx.audioWorklet.addModule("/mic.js");
+    await openMic();
+    $("mute").hidden = false;
+    live = new EventSource("/api/live");
+    live.onmessage = (e) => { const m = JSON.parse(e.data); got[m.type]?.(m); };
+    live.onerror = () => state("bad", "つなぎ直しています（claude が終わっているかもしれません）");
+    wake = await navigator.wakeLock?.request("screen").catch(() => {});
+  } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }
+}
+function stop() {
+  on = busy = muted = false; closeMic(); showMute(); $("mute").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
+  live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています");
+}
+$("go").onclick = () => (on ? stop() : start());
+</script></body></html>

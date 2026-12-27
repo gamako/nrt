@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Reader, answer, isNow, isStop, operation, typed } from "./text.mjs";
+test("文に切る。コード・表は画面にだけ出す", () => {
+  const r = new Reader();
+  assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
+  assert.deepEqual(r.push("```\n| a | b |\n次は `push` しますか？ https://example.com/a", true), [{ show: "| a | b |", code: true }, "次は push しますか？", "リンク"]);
+});
+test("「> 」の行は読まずに画面にだけ出す", () => {
+  const r = new Reader();
+  assert.deepEqual(r.push("直しました。\n> 場所は `a.mjs`\n> https://exam", false), ["直しました。", { show: "場所は a.mjs", code: false }]);
+  assert.deepEqual(r.push("ple.com/a\n\n次へ進みます。", true), [{ show: "https://example.com/a", code: false }, "次へ進みます。"]);
+  assert.deepEqual(new Reader().push("> 了解", true), [{ show: "了解", code: false }]);
+});
+test("許可の確認中の返事", () => {
+  for (const s of ["許可する。", "はい", "うん。", "OK"]) assert.equal(answer(s), "allow");
+  for (const s of ["許可しますか？", "許可するわけない", "それは許可する前に"]) assert.equal(answer(s), null);
+  for (const s of ["やめて。", "許可しない"]) assert.equal(answer(s), "deny");
+});
+test("止める・入力の形", () => {
+  assert.ok(isStop("ストップ。")); assert.ok(!isStop("ストップウォッチを作って"));
+  for (const s of ["今すぐ。", "すぐ渡して", "今すぐ送って。"]) assert.ok(isNow(s)); assert.ok(!isNow("今すぐ直して"));
+  assert.equal(typed("/clear\nして"), "clear して"); assert.equal(typed("! rm"), "rm");
+});
+test("同じ操作かどうか。説明文の違いは無視し、ほかの違いは別の操作にする", () => {
+  const key = (input, cwd = "/w", tool = "Bash") => operation(tool, input, cwd).key;
+  assert.equal(key({ command: "git push", description: "a" }), key({ description: "b", command: "git push" }));
+  assert.notEqual(key({ command: "git push" }), key({ command: "git push -f" }));
+  assert.notEqual(key({ command: "git push" }), key({ command: "git push" }, "/x"));
+  assert.notEqual(key({ command: "a" }), key({ command: "a", dangerouslyDisableSandbox: true }));
+  assert.equal(operation("Bash", { command: "ls\npwd", timeout: 5 }).text, "ls\npwd\ntimeout: 5");
+  assert.match(operation("mcp__x__send", { description: "本文" }).text, /本文/);
+});

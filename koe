@@ -1,0 +1,14 @@
+#!/bin/bash
+# 声で話せる Claude Code を起動する（herdr のペインの中で）。引数はそのまま claude に渡す
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+[ -n "${HERDR_PANE_ID:-}" ] || { echo "herdr のペインの中で起動してください" >&2; exit 1; }
+export KOE_PORT=${KOE_PORT:-8790}
+if (exec 3<>"/dev/tcp/127.0.0.1/$KOE_PORT") 2>/dev/null; then
+    echo "ポート $KOE_PORT は使用中です（KOE_PORT で変えられます）" >&2; exit 1
+fi
+# この後 exec するので、$$ が claude の番号になる。claude が終われば server も終わる
+KOE_OWNER=$$ node "$here/server.mjs" >>"$here/koe.log" 2>&1 </dev/null &
+hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-koe":"1"},"timeout":%s}]}]' "$KOE_PORT" "$1"; }
+settings=$(printf '{"hooks":{"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s}}' "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)")
+exec claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion
