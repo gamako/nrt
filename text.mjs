@@ -4,12 +4,13 @@
     「> 」で始まる行・コード・表は画面にだけ出す（code でないものはマークダウンのまま渡し、画面で整える）。URL は「リンク」と読む */
 export class Reader {
   code = false; line = ""; now = "";
-  push(delta, final) {
+  /** quiet は読み上げを止めているとき。全部を、読むための本文（{ show, main }）としてマークダウンのまま渡す */
+  push(delta, final, quiet = false) {
     const out = [];
     this.line += delta;
     const lines = this.line.split("\n");
     this.line = final ? "" : lines.pop();
-    for (const l of lines) this.take(l, out);
+    for (const l of lines) if (quiet) this.keep(l, out); else this.take(l, out);
     if (final) { this.flush(out); this.code = false; }
     return out;
   }
@@ -28,10 +29,14 @@ export class Reader {
     }
     if (this.now) this.now += "、";
   }
-  show(text, code, out) {
+  keep(line, out) {
+    if (/^\s*(```|~~~)/.test(line)) this.code = !this.code; else if (!this.code) line = line.replace(/^\s*(>\s?)+/, "");
+    this.show(line, false, out, true);
+  }
+  show(text, code, out, main) {
     this.flush(out);
     const last = out.at(-1);
-    if (last?.show != null && last.code === code) last.show += "\n" + text; else out.push({ show: text, code });
+    if (last?.show != null && last.code === code && last.main === main) last.show += "\n" + text; else out.push({ show: text, code, ...(main && { main }) });
   }
   flush(out) {
     const s = this.now.replace(/、$/, "").trim();
@@ -58,9 +63,9 @@ const clock = (t) => new Date(t).toTimeString().slice(0, 8);
 const head = (s) => { const t = typed(s).replace(/[\[\]「」*`|]/g, "").trim(); return t.length > 25 ? t.slice(0, 25) + "…" : t; };
 /** 声の入力に付ける目印。話した時刻と、話し始めたときに読めていなかった文を伝える。
     screen は画面に出した文と時刻（古い順）、reading は話し始めたときに読み上げていた文 */
-export function voiceTag({ from, to, reading }, screen) {
+export function voiceTag({ from, to, reading }, screen, quiet = false) {
   const unseen = screen.find((x) => x.time > from - 1000); // 出て 1 秒では読めていない
-  return `[声 ${clock(from)}〜${clock(to)}` + (reading ? `・「${head(reading)}」の読み上げ中に話し始めた` : "")
+  return `[声 ${clock(from)}〜${clock(to)}` + (quiet ? "・読み上げなし" : "") + (reading ? `・「${head(reading)}」の読み上げ中に話し始めた` : "")
     + (unseen ? `・話し始めたとき、「${head(unseen.text)}」から後の文はまだ画面に出ていなかった` : "") + "]";
 }
 const day = (t) => { const d = new Date(t); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };

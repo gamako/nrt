@@ -8,7 +8,7 @@ import { Reader, answer, isNow, isStop, operation, summary, typed, voiceTag } fr
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.KOE_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.KOE_OWNER || 0);
-const key = readFileSync(process.env.KOE_KEY_FILE || homedir() + "/.config/yrsr/vercel-key", "utf8").trim();
+const key = readFileSync(process.env.KOE_KEY_FILE || homedir() + "/.config/koe/vercel-key", "utf8").trim();
 const voicevox = process.env.KOE_VOICEVOX_URL || "http://127.0.0.1:50021";
 const speaker = process.env.KOE_SPEAKER || "3", speed = Number(process.env.KOE_SPEED || 1.3);
 const dailyUsd = Number(process.env.KOE_DAILY_USD || 1);
@@ -89,13 +89,15 @@ let queue = [], epoch = 0, speaking = 0, making = null, audioId = Date.now();
 const audios = new Map(), texts = new Map();
 const isSpeaking = () => speaking && Date.now() - speaking < 60000;
 const screen = []; // 画面に出した文と時刻
+let quiet = false; // 読み上げを止めているか。画面のボタンで変わる
 /** 文字はすぐ画面に出し、声は後から同じ番号で送る。{ show } は画面にだけ出す */
 const say = (...items) => {
   if (!device) return;
-  for (const x of items) {
-    screen.push({ time: Date.now(), text: x.show ?? x });
+  for (let x of items) {
+    if (quiet && typeof x === "string") x = { show: x, code: false, main: true };
+    if ((x.show ?? x).trim()) screen.push({ time: Date.now(), text: x.show ?? x });
     if (screen.length > 300) screen.shift();
-    if (typeof x !== "string") { tell({ type: "show", text: x.show, code: x.code }); continue; }
+    if (typeof x !== "string") { tell({ type: "show", text: x.show, code: x.code, main: x.main }); continue; }
     texts.set(++audioId, x);
     if (texts.size > 1000) texts.delete(texts.keys().next().value);
     queue.push({ id: audioId, text: x }); tell({ type: "text", id: audioId, text: x });
@@ -146,7 +148,7 @@ async function submit(text, spoken) {
     // 確認中に別の話を始めたら、確認は保留にして話を先に渡す
     if (pending) pending.done("hold");
     const queued = await working();
-    if (await enter(voiceTag(spoken, screen) + " " + t)) tell({ type: "sent", text: t, queued }); // 目印は、端末で打ったものと見分けるため
+    if (await enter(voiceTag(spoken, screen, quiet) + " " + t)) tell({ type: "sent", text: t, queued }); // 目印は、端末で打ったものと見分けるため
   } catch (e) { fail("入力できませんでした", e); }
 }
 const working = () => herdr("agent", "get", pane).then((o) => JSON.parse(o).result.agent.agent_status === "working", () => false);
@@ -241,8 +243,8 @@ async function hook(h, res) {
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
   if (h.hook_event_name === "MessageDisplay") {
     nothing();
-    if (!readers.has(h.message_id)) readers.set(h.message_id, new Reader());
-    say(...readers.get(h.message_id).push(h.delta ?? "", h.final));
+    if (!readers.has(h.message_id)) { readers.set(h.message_id, new Reader()); tell({ type: "message" }); } // 発言ごとに吹き出しを分ける
+    say(...readers.get(h.message_id).push(h.delta ?? "", h.final, quiet));
     if (h.final) readers.delete(h.message_id);
     return;
   }
@@ -323,6 +325,11 @@ http.createServer(async (req, res) => {
       const items = JSON.parse(await body(req, 1e5)).map((id) => ({ id, text: texts.get(id) })).filter((x) => x.text);
       queue.push(...items);
       return end(items.length ? 204 : 404);
+    }
+    if (url.pathname === "/api/quiet") {
+      quiet = url.searchParams.get("on") === "1";
+      if (quiet) { epoch++; queue = []; making = null; } // 読み残しは捨てる。画面では読めるので cut は知らせない
+      return end(204);
     }
     if (url.pathname === "/api/now") { await now(); return end(204); }
     if (url.pathname === "/api/answer") return end((await press(Number(url.searchParams.get("id")), url.searchParams.get("allow") === "1")) ? 204 : 404);

@@ -1,7 +1,24 @@
 #!/bin/bash
 # 声で話せる Claude Code を起動する（herdr のペインの中で）。引数はそのまま claude に渡す
+# koe key だけは、Vercel AI Gateway の API キーの登録
 set -eu
 here=$(dirname "$(readlink -f "$0")")
+export KOE_KEY_FILE=${KOE_KEY_FILE:-$HOME/.config/koe/vercel-key}
+if [ "${1:-}" = key ]; then
+    [ $# = 1 ] || { echo "使い方: koe key（キーは、この後に貼り付けます）" >&2; exit 1; }
+    [ ! -t 0 ] || printf 'Vercel AI Gateway の API キーを貼り付けて Enter（画面には出ません）: ' >&2
+    read -rs key || true
+    [ ! -t 0 ] || echo >&2
+    key=${key//[[:space:]]/}
+    [ -n "$key" ] || { echo "空なので、登録しませんでした" >&2; exit 1; }
+    umask 077
+    mkdir -p "$(dirname "$KOE_KEY_FILE")"
+    printf '%s\n' "$key" >"$KOE_KEY_FILE.new"
+    mv "$KOE_KEY_FILE.new" "$KOE_KEY_FILE"
+    echo "登録しました: $KOE_KEY_FILE"
+    exit
+fi
+[ -s "$KOE_KEY_FILE" ] || { echo "API キーがまだありません。koe key で登録してください" >&2; exit 1; }
 [ -n "${HERDR_PANE_ID:-}" ] || { echo "herdr のペインの中で起動してください" >&2; exit 1; }
 export KOE_PORT=${KOE_PORT:-8790}
 if (exec 3<>"/dev/tcp/127.0.0.1/$KOE_PORT") 2>/dev/null; then
