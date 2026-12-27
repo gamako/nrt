@@ -69,7 +69,7 @@ export function voiceTag({ from, to, reading }, screen, quiet = false) {
     + (unseen ? `・話し始めたとき、「${head(unseen.text)}」から後の文はまだ画面に出ていなかった` : "") + "]";
 }
 const day = (t) => { const d = new Date(t); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
-/** 費用の集計。session は Claude Code の会話の番号（koe -c で続けても同じ）。分からない間の分は、起動してからの分として数える */
+/** 費用の集計。session は Claude Code の会話の番号（nrt -c で続けても同じ）。分からない間の分は、起動してからの分として数える */
 export function summary(rows, { session, boot, now }) {
   const sum = (list) => list.reduce((n, r) => n + r.usd, 0), days = new Map();
   for (const r of rows) {

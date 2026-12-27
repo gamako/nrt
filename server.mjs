@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 import { Reader, answer, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const port = Number(process.env.KOE_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.KOE_OWNER || 0);
-const key = readFileSync(process.env.KOE_KEY_FILE || homedir() + "/.config/koe/vercel-key", "utf8").trim();
-const voicevox = process.env.KOE_VOICEVOX_URL || "http://127.0.0.1:50021";
-const speaker = process.env.KOE_SPEAKER || "3", speed = Number(process.env.KOE_SPEED || 1.3);
-const dailyUsd = Number(process.env.KOE_DAILY_USD || 1);
+const port = Number(process.env.NORITO_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.NORITO_OWNER || 0);
+const key = readFileSync(process.env.NORITO_KEY_FILE || homedir() + "/.config/norito/vercel-key", "utf8").trim();
+const voicevox = process.env.NORITO_VOICEVOX_URL || "http://127.0.0.1:50021";
+const speaker = process.env.NORITO_SPEAKER || "3", speed = Number(process.env.NORITO_SPEED || 1.3);
+const dailyUsd = Number(process.env.NORITO_DAILY_USD || 1);
 const log = (...x) => console.log(new Date().toISOString(), ...x);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -312,7 +312,7 @@ http.createServer(async (req, res) => {
       }
       return end(404);
     }
-    if (req.method !== "POST" || req.headers["x-koe"] !== "1") return end(403);
+    if (req.method !== "POST" || req.headers["x-norito"] !== "1") return end(403);
     if (url.pathname === "/hook") return await hook(JSON.parse(await body(req, 32e6)), res);
     if (url.pathname === "/api/start") {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す

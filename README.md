@@ -1,12 +1,12 @@
-# 声で話せる Claude Code（実験）
+# norito（祝詞）: 声で話せる Claude Code（実験）
 
 ブラウザをマイクとスピーカーにして、キーを使わずに Claude Code と話す。SSH 越しでも使える。
 
 ## 使い方
-0. 初めに 1 回だけ、`koe key` で Vercel AI Gateway の API キーを登録する（貼り付けて Enter）。`~/.config/koe/vercel-key` に、自分だけが読める形で保存する。
+0. 初めに 1 回だけ、`nrt key` で Vercel AI Gateway の API キーを登録する（貼り付けて Enter）。`~/.config/norito/vercel-key` に、自分だけが読める形で保存する。
 1. この機械の herdr のペインで、作業したいフォルダーから起動する。引数はそのまま `claude` に渡る。
    ```sh
-   ~/Work/tries/2026-12-27-claude-voice/koe
+   ~/Work/tries/2026-12-27-claude-voice/nrt
    ```
 2. 手元の機械で、ポートを転送する（ブラウザのマイクは HTTPS か localhost でしか使えないため）。
    ```sh
@@ -28,19 +28,19 @@
 - `claude` を終わると、受け口も終わる
 
 ## しくみ
-- `koe`: フック・auto モード・質問ツールなし・話し方の指示（`voice-prompt.md`）を付けて `claude` を起動する。設定ファイルは変えない
+- `nrt`: フック・auto モード・質問ツールなし・話し方の指示（`voice-prompt.md`）を付けて `claude` を起動する。設定ファイルは変えない
 - `server.mjs`: 声 → 文字（MAI 2.5）→ 言い終わりの判定（Jev）→ `herdr agent prompt` で入力。返事は `MessageDisplay` フックで受け、VOICEVOX で声にする
 - `text.mjs`: 読み上げる文の切り方と、許可の確認中の返事・同じ操作かどうかの見分け方。`node --test` で確かめる
 - `web/`: 画面。`mic.js` は yrsr の `src/web/mic.js`（3e02320）の写し
 
-VOICEVOX（127.0.0.1:50021）が動いていること。Vercel のキーは `~/.config/koe/vercel-key`（`koe key` で登録）を読む。
+VOICEVOX（127.0.0.1:50021）が動いていること。Vercel のキーは `~/.config/norito/vercel-key`（`nrt key` で登録）を読む。
 
 | 環境変数 | 既定 |
 |---|---|
-| `KOE_PORT` | 8790 |
-| `KOE_SPEAKER`・`KOE_SPEED` | 3（ずんだもん）・1.3 |
-| `KOE_DAILY_USD` | 1（聞き取りと判定の 24 時間の上限。yrsr の上限とは別に数える） |
-| `KOE_KEY_FILE`・`KOE_VOICEVOX_URL` | 上のとおり |
+| `NORITO_PORT` | 8790 |
+| `NORITO_SPEAKER`・`NORITO_SPEED` | 3（ずんだもん）・1.3 |
+| `NORITO_DAILY_USD` | 1（聞き取りと判定の 24 時間の上限。yrsr の上限とは別に数える） |
+| `NORITO_KEY_FILE`・`NORITO_VOICEVOX_URL` | 上のとおり |
 
 ## 知っておくこと
 - 話している間の声は、部屋のほかの人の声も含めて Vercel と Microsoft に送られる。返事は、言い終わりの判定のために直前の 1,000 文字だけ Vercel に送られる。
