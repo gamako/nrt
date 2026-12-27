@@ -24,6 +24,8 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 .md .gap{margin-top:.8rem}
 .code{font:.85rem/1.6 ui-monospace,monospace;white-space:pre;overflow-x:auto;overflow-wrap:normal}
 #float{position:absolute;left:0;right:0;bottom:.8rem;display:flex;gap:.6rem;justify-content:center;pointer-events:none}#float button{pointer-events:auto;background:var(--card);box-shadow:0 .1rem .6rem #0003;font-size:.9rem;padding:.35rem 1.1rem}#float [hidden]{display:none}#toask{border-color:light-dark(#b25a00,#ffb566)}
+#tray{display:flex;flex-wrap:wrap;gap:.6rem;padding-bottom:.4rem;align-items:center;font-size:.8rem;color:var(--dim)}#tray[hidden]{display:none}#tray div{position:relative}#tray img{display:block;height:3.6rem;max-width:9rem;object-fit:cover;border:1px solid var(--line);border-radius:.4rem}
+#tray button{position:absolute;top:-.4rem;right:-.4rem;width:1.5rem;height:1.5rem;padding:0;line-height:1;font-size:.9rem;background:var(--card)}.clip{display:block;height:3.6rem;width:11rem;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font:.7rem/1.45 ui-monospace,monospace;color:var(--dim);border:1px solid var(--line);border-radius:.4rem;padding:.2rem .5rem;background:var(--card)}.me .clip{width:auto;height:auto;max-height:7rem;margin-top:.5rem}.me img{display:block;max-width:100%;max-height:14rem;margin-top:.5rem;border-radius:.5rem}
 #view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}.mark{outline:2px solid light-dark(#b25a00,#ffb566);outline-offset:.4rem;border-radius:.3rem}
 .ask{padding:.8rem 1rem;border:2px solid light-dark(#b25a00,#ffb566);border-radius:1rem;background:var(--card)}.ask.held{border:1px dashed var(--dim)}
 .ask b{display:block}.ask pre{margin:.5rem 0;max-height:12rem;overflow:auto;font:.85rem/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -38,6 +40,7 @@ footer>*{max-width:42rem;margin:0 auto}#bar{display:flex;align-items:center;gap:
 button{flex:none;font:inherit;font-weight:600;padding:.6rem 1.3rem;border-radius:2rem;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
 [data-state=off] #go{background:light-dark(#2f7d4a,#7fcf98);color:light-dark(#fff,#132018);border-color:transparent}
 button:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+#voice{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:.4rem;padding:0 .2rem}#voice:disabled{appearance:none;border:0;padding:0;opacity:1}
 #spend{font-size:inherit;font-weight:400;padding:0;border:0;border-radius:0;text-decoration:underline;text-underline-offset:.2em}#spend[hidden]{display:none}
 dialog{max-width:min(42rem,94vw);max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:1rem;background:var(--card);color:var(--ink);padding:1.2rem 1.4rem}dialog::backdrop{background:#0006}
 dialog h2{font-size:1.1rem;margin:0 0 .6rem}dl{display:flex;flex-wrap:wrap;gap:.4rem 1.8rem;margin:0 0 1rem}dl div{min-width:6rem}dt{font-size:.8rem;color:var(--dim)}dd{margin:0;font-size:1.15rem;font-weight:650;font-variant-numeric:tabular-nums}
@@ -48,8 +51,8 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 </style>
 <body data-state="off">
 <div id="view"><main id="log"><div id="list"></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
-<footer><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go">声で話す</button></div>
-<small><span>声: VOICEVOX:ずんだもん・話した声は外（Vercel・Microsoft）で文字にします</span><button id="spend" hidden></button></small></footer>
+<footer><div id="tray" hidden></div><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go">声で話す</button></div>
+<small><span>声: <select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select>・話した声は外（Vercel・Microsoft）で文字にします</span><button id="spend" hidden></button></small></footer>
 <dialog id="stats" aria-label="使った金額"><h2>使った金額</h2><dl></dl><div class="wide"><table><thead><tr><th>日付<th>聞き取り<th>判定<th>合計<th>回数<th>話した時間</thead><tbody></tbody></table></div><p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p><form method="dialog"><button>閉じる</button></form></dialog>
 <script>
 "use strict";
@@ -62,7 +65,7 @@ const spans = new Map();
 // ---- 会話の表示。新しいものが下。上に戻って読んでいる間は動かさない
 function put(el, parent = $("list")) {
   if (parent === $("list") && draft) parent.insertBefore(el, draft); else parent.append(el);
-  while ($("list").childElementCount > 200) $("list").querySelector(":scope>:not(.ask)").remove();
+  while ($("list").childElementCount > 500) $("list").querySelector(":scope>:not(.ask)").remove();
   follow();
 }
 const jump = (top) => $("log").scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
@@ -191,19 +194,34 @@ function hearing(t, words) { state("hear", t); if (words != null) sketch(words);
 const post = (path, body) => fetch(path, { method: "POST", headers: { "x-norito": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
 function playing() { mic?.port.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); }
 function hush() {
-  round++; at = 0; chain = Promise.resolve();
+  round++; at = 0; jobs = []; chain = Promise.resolve();
   for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
   cut(waiting.splice(0));
   playing();
 }
-function play(id, span) {
-  const mine = round, bytes = fetch("/api/audio?id=" + id).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+/** kome-tts に作らせる。一つずつ頼み、割り込まれたら残りは頼まない */
+let worker = null, jobs = [], making = null, jobId = 0;
+function kome(text, speed) {
+  if (!worker) {
+    worker = new Worker("/voice.js", { type: "module" });
+    worker.onmessage = ({ data }) => { const j = making; making = null; if (data.error) j.no(new Error(data.error)); else j.ok(data); next(); };
+    worker.onerror = (e) => { worker.terminate(); worker = null; for (const j of [making, ...jobs.splice(0)]) j?.no(new Error(e.message || "声を作る部品を読み込めません")); making = null; };
+  }
+  return text == null ? null : new Promise((ok, no) => { jobs.push({ id: ++jobId, text, speed, ok, no }); next(); });
+}
+function next() { if (making || !jobs.length) return; making = jobs.shift(); worker.postMessage({ id: making.id, text: making.text, speed: making.speed }); }
+const samples = ({ pcm, rate }) => { if (!pcm.length) return null; const b = ctx.createBuffer(1, pcm.length, rate); b.copyToChannel(pcm, 0); return b; };
+function play(id, span, own) {
+  const mine = round, bytes = own ? kome(own.text, own.speed) : fetch("/api/audio?id=" + id).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
   bytes.catch(() => {});
   waiting.push(span);
   const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); };
   chain = chain.then(async () => {
-    const buffer = await ctx.decodeAudioData(await bytes);
+    const got = await bytes;
     if (mine !== round) return;
+    const buffer = own ? samples(got) : await ctx.decodeAudioData(got);
+    if (mine !== round) return;
+    if (!buffer) return finish();
     const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(ctx.destination);
     at = Math.max(at, ctx.currentTime + 0.05); n.start(at);
     span.timer = setTimeout(() => span.classList.add("now"), (at - ctx.currentTime) * 1000);
@@ -213,11 +231,13 @@ function play(id, span) {
 }
 const got = {
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
-  ready: () => { unsketch(); cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); rest(); },
+  ready: () => { unsketch(); cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
-  sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); if (m.queued && !note) waitTurn(p); rest(); },
+  sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); for (const x of m.pastes ?? []) put(pasted(x), p); if (m.queued && !note) waitTurn(p); rest(); },
   spend: showSpend,
+  session: loadPast,
+  pastes: (m) => tray(m.items),
   now: () => { unsketch(); unqueue(); rest(); },
   ignored: (m) => {
     unsketch();
@@ -242,12 +262,37 @@ const got = {
   say: (m) => {
     if (quiet && !spans.has(m.id)) return; // 止める前に作っていた声
     const s = spans.get(m.id) ?? sentence(m.text); s.num = m.id; spans.delete(m.id);
-    if (talking) cut([s]); else play(m.id, s); // 話し始めと行き違いで届いた声は鳴らさない
+    if (talking) cut([s]); else play(m.id, s, m.speed && m); // 話し始めと行き違いで届いた声は鳴らさない
   },
   done: () => { unqueue(); busy = false; playing(); },
   error: (m) => { add("bad", m.text); rest(); },
   taken: () => { stop(); state("off", "ほかの画面が使い始めました"); },
 };
+/** 貼った画像・文章。次に渡す言葉に付くまで、下の欄に小さく出す */
+function pasted({ id, text }) {
+  if (text != null) { const e = make("span", "clip"); e.textContent = text; e.title = text; return e; }
+  const i = document.createElement("img"); i.src = "/api/image?id=" + id; i.alt = "貼った画像"; i.onload = follow; return i;
+}
+function tray(items) {
+  $("tray").hidden = !items.length;
+  $("tray").replaceChildren(...items.map((it) => {
+    const d = document.createElement("div"), x = document.createElement("button"); x.textContent = "×"; x.title = "これを渡さない"; x.setAttribute("aria-label", x.title);
+    x.onclick = () => { x.disabled = true; post("/api/detach?id=" + it.id); };
+    d.append(pasted(it), x); return d;
+  }), "次に話す言葉と一緒に渡します");
+}
+async function paste(e, data) {
+  const text = data?.getData("text/plain") ?? "";
+  const files = [...(data?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+  if (!files.length && !text.trim()) return;
+  e.preventDefault();
+  if (!on) return add("note", "「声で話す」を押してから貼れます");
+  if (text.trim()) { const r = await post("/api/attach?kind=text", text); if (r && !r.ok) add("bad", "文章を渡せませんでした（20 MB まで）。"); return; } // 表計算などは文章と画像の両方が来るので、文章を使う
+  for (const f of files) { const r = await post("/api/attach", f); if (r && !r.ok) add("bad", r.status === 415 ? "この種類の画像は渡せません（PNG・JPEG・GIF・WebP だけ）。" : "画像を渡せませんでした（20 MB まで）。"); }
+}
+addEventListener("paste", (e) => paste(e, e.clipboardData));
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => { e.preventDefault(); paste(e, e.dataTransfer); });
 /** 作業中に話した言葉。順番を待たずに渡すボタンを付ける */
 function waitTurn(p) {
   const b = document.createElement("button"); b.className = "now"; b.textContent = "順番待ち・今すぐ渡す";
@@ -257,6 +302,36 @@ function waitTurn(p) {
 const unqueue = () => { for (const b of document.querySelectorAll("button.now")) b.remove(); };
 const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
 function showSpend(m) { $("spend").hidden = false; $("spend").textContent = `この会話 ${usd(m.session)}・今日 ${usd(m.today)}`; }
+/** 声を選ぶ。VOICEVOX は、この機械で動いているときだけ出す */
+async function setVoice() {
+  const v = $("voice").value, r = on ? await post("/api/voice?name=" + v) : { ok: true };
+  if (r && !r.ok) { add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。"); $("voice").value = "kome"; post("/api/voice?name=kome"); }
+}
+$("voice").onchange = () => { localStorage.setItem("voice", $("voice").value); setVoice(); };
+$("voice").disabled = true;
+fetch("/api/voices").then((r) => r.json()).then((v) => {
+  if (!v.voicevox) return;
+  $("voice").add(new Option("VOICEVOX:ずんだもん", "voicevox")); $("voice").disabled = false;
+  if (localStorage.getItem("voice") === "voicevox") { $("voice").value = "voicevox"; if (on) setVoice(); }
+}).catch(() => {});
+/** 前の会話を並べる。もう何か話していたら出さない */
+let loading = false;
+async function loadPast() {
+  const empty = () => !$("list").querySelector(".me,.ai");
+  if (loading || !empty()) return;
+  loading = true;
+  const items = await fetch("/api/history").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  loading = false;
+  if (!items.length || !empty()) return;
+  for (const x of items) {
+    reply = shown = null;
+    if (x.note) add("note", x.note);
+    else if (x.ai) for (const y of x.ai) { if (typeof y === "string") sentence(y); else show(y.show, y.code, y.main); }
+    else { const p = add("me", x.me); for (const y of x.pastes) put(pasted(y), p); }
+  }
+  add("note", "ここまでが前の会話"); $("log").scrollTop = $("log").scrollHeight;
+}
+loadPast();
 // 話し始める前から見られるようにする
 fetch("/api/spend").then((r) => r.json()).then(showSpend).catch(() => {});
 $("spend").onclick = async () => {
@@ -344,7 +419,7 @@ $("quiet").onclick = async () => {
   if (quiet) { for (const s of waiting.splice(0)) { clearTimeout(s.timer); s.classList.remove("now"); } spans.clear(); hush(); }
 };
 async function start() {
-  on = true; $("go").textContent = "終わる"; state("think", "準備しています");
+  on = true; if ($("voice").value === "kome") kome(); $("go").textContent = "終わる"; state("think", "準備しています");
   try {
     ctx = new AudioContext(); await ctx.resume();
     await ctx.audioWorklet.addModule("/mic.js");
@@ -357,7 +432,7 @@ async function start() {
   } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }
 }
 function stop() {
-  on = busy = muted = false; closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
+  on = busy = muted = false; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
   live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています");
 }
 $("go").onclick = () => (on ? stop() : start());

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Reader, answer, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, history, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
   assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
@@ -50,4 +50,22 @@ test("費用の集計", () => {
   const s = summary(rows, { session: "a", boot: t(2, 4), now: t(2, 6) });
   assert.deepEqual([s.session, s.today, s.last24h, s.total], [5, 6, 7, 7]);
   assert.deepEqual(s.days, [{ day: "2026-01-02", hear: 4, judge: 2, count: 2, seconds: 60 }, { day: "2026-01-01", hear: 1, judge: 0, count: 1, seconds: 0 }]);
+});
+test("画像の種類", () => {
+  assert.equal(imageType(Buffer.from("89504e470d0a1a0a0000", "hex")), "png"); assert.equal(imageType(Buffer.from("ffd8ffe0", "hex")), "jpeg");
+  assert.equal(imageType(Buffer.from("RIFF1234WEBPVP8 ")), "webp"); assert.equal(imageType(Buffer.from("GIF89a..")), "gif");
+  assert.equal(imageType(Buffer.from("<svg onload=x>")), null); assert.equal(imageType(Buffer.alloc(0)), null);
+});
+test("会話の記録を、画面に出す発言に直す", () => {
+  const j = [
+    { type: "user", isMeta: true, message: { content: "仕組み" } }, { type: "user", message: { content: "<command-name>/clear</command-name>" } },
+    { type: "user", message: { content: "[声 07:00:00〜07:00:01・話し始めたとき、「…」から後の文はまだ画面に出ていなかった] これ見て [画像 /p/1.png]" } },
+    { type: "assistant", message: { content: [{ type: "thinking", thinking: "x" }] } }, { type: "user", message: { content: [{ type: "tool_result", content: "x" }] } },
+    { type: "assistant", message: { content: [{ type: "text", text: "見ました。直せそうです。\n> 補足" }] } },
+    { type: "attachment", attachment: { type: "queued_command", prompt: "[声 07:00:05〜07:00:06・読み上げなし] 続けて" } },
+    { type: "assistant", message: { content: [{ type: "text", text: "**はい**" }] } }, { type: "user", message: { content: "打った [画像 a]" } },
+  ].map((x) => JSON.stringify(x)).join("\n") + "\n{\"type\":\"user\",壊れた行";
+  assert.deepEqual(history(j), [{ me: "これ見て", files: ["/p/1.png"] }, { ai: ["見ました。直せそうです。", { show: "補足", code: false }] },
+    { me: "続けて", files: [] }, { ai: [{ show: "**はい**", code: false, main: true }] }, { me: "打った [画像 a]", files: [] }]);
+  assert.equal(history(j, 2).length, 2);
 });

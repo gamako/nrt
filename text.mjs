@@ -59,6 +59,11 @@ export const isNow = (s) => /^(今)?すぐ(に)?(渡して|送って|送信(し�
 /** 端末に入力する形にする。/ や ! で始まるコマンドにならないようにする */
 export const typed = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").replace(/^[\s\/!#@&]+/, "").trim();
 
+/** 画像の種類。中身の先頭で見分け、画像でなければ null */
+export function imageType(b) {
+  const s = b.subarray(0, 12).toString("latin1");
+  return s.startsWith("\x89PNG\r\n") ? "png" : s.startsWith("\xff\xd8\xff") ? "jpeg" : /^GIF8[79]a/.test(s) ? "gif" : s.startsWith("RIFF") && s.endsWith("WEBP") ? "webp" : null;
+}
 const clock = (t) => new Date(t).toTimeString().slice(0, 8);
 const head = (s) => { const t = typed(s).replace(/[\[\]「」*`|]/g, "").trim(); return t.length > 25 ? t.slice(0, 25) + "…" : t; };
 /** 声の入力に付ける目印。話した時刻と、話し始めたときに読めていなかった文を伝える。
@@ -81,6 +86,27 @@ export function summary(rows, { session, boot, now }) {
     session: sum(rows.filter((r) => (r.session ? r.session === session : r.time >= boot))), today: sum(rows.filter((r) => day(r.time) === day(now))),
     last24h: sum(rows.filter((r) => r.time > now - 86400e3)), total: sum(rows), days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)),
   };
+}
+/** Claude Code の会話の記録（JSONL）を、画面に出す順の発言に直す。形が変わって読めない行は飛ばす。
+    話した側は { me, files }、Claude は { ai }（Reader が分けた形） */
+export function history(jsonl, max = 120) {
+  const out = []; let quiet = false;
+  for (const line of jsonl.split("\n")) {
+    if (!/"type":"(user|assistant|queued_command)"/.test(line)) continue;
+    let r; try { r = JSON.parse(line); } catch { continue; }
+    if (r.isSidechain || r.isMeta || r.isCompactSummary) continue;
+    const c = r.type === "attachment" ? (r.attachment?.type === "queued_command" ? r.attachment.prompt : null) : r.message?.content;
+    const text = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
+    if (!text) continue;
+    if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet) }); continue; }
+    if (/^(<|\[SYSTEM|\[Request interrupted)/.test(text)) continue; // コマンドや仕組みからの知らせ
+    if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
+    const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
+    if (tag) quiet = tag.includes("・読み上げなし");
+    const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章) ([^\]]+)\]/g, (all, path) => (tag ? (files.push(path), "") : all));
+    out.push({ me, files });
+  }
+  return out.slice(-max);
 }
 /** 許可の確認で画面に出す中身。Bash の説明文は Claude が書いた飾りなので除く */
 export function operation(tool, input = {}, cwd = "") {

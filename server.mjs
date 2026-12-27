@@ -1,10 +1,10 @@
 // 声と Claude Code の間に立つ。ブラウザ ⇄ ここ ⇄ herdr（入力）・フック（返事）
 import http from "node:http";
 import { execFile } from "node:child_process";
-import { readFileSync, appendFileSync } from "node:fs";
+import { readFileSync, appendFileSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { Reader, answer, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, history, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.NORITO_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.NORITO_OWNER || 0);
@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 if (owner) setInterval(() => { try { process.kill(owner, 0); } catch { process.exit(0); } }, 2000);
 
-// ---- 外の API（yrsr の src/voice.zig と同じ呼び方。学習に使わせない）
+// ---- 外の API（学習に使わせない）
 const spendFile = here + "spend.jsonl";
 const boot = Date.now();
 let spent = [], session;
@@ -89,6 +89,8 @@ let queue = [], epoch = 0, speaking = 0, making = null, audioId = Date.now();
 const audios = new Map(), texts = new Map();
 const isSpeaking = () => speaking && Date.now() - speaking < 60000;
 const screen = []; // 画面に出した文と時刻
+let maker = "kome"; // 声を作るところ。kome はブラウザの中、voicevox はこの機械の VOICEVOX
+const hasVoicevox = () => fetch(voicevox + "/version", { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
 let quiet = false; // 読み上げを止めているか。画面のボタンで変わる
 /** 文字はすぐ画面に出し、声は後から同じ番号で送る。{ show } は画面にだけ出す */
 const say = (...items) => {
@@ -115,6 +117,7 @@ function drop() {
   for (;;) {
     if (!queue.length || talking()) { await sleep(30); continue; }
     const { id, text } = queue.shift(), mine = epoch;
+    if (maker === "kome") { tell({ type: "say", id, text, speed }); continue; }
     making = id;
     try {
       const bytes = await voiceOf(text);
@@ -127,6 +130,21 @@ function drop() {
     if (mine === epoch) making = null;
   }
 })();
+
+// ---- 画面に貼った画像と文章。ファイルに置き、次に渡す言葉に場所を付ける
+const pasteDir = process.env.NORITO_PASTES || homedir() + "/.cache/norito/pastes";
+const pastes = new Map(); let attached = [], pasteId = Date.now(); // 番号 → 場所と種類、まだ渡していない番号
+try { for (const f of readdirSync(pasteDir)) if (/^\d+\.(png|jpeg|gif|webp|txt)$/.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
+const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text }));
+const tellPastes = () => tell({ type: "pastes", items: listed(attached) });
+function attach(bytes, isText) {
+  const type = isText ? bytes.length && "txt" : imageType(bytes);
+  if (!type) return false;
+  const path = `${pasteDir}/${++pasteId}.${type}`;
+  writeFileSync(path, bytes, { mode: 0o600 });
+  pastes.set(pasteId, { path, type, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); attached.push(pasteId); tellPastes();
+  return true;
+}
 
 // ---- 聞き取り → 言い終わりの判定 → 入力
 let spoken = null, segment = null; // words を話した時刻と、今の一区切りの始まり
@@ -148,7 +166,11 @@ async function submit(text, spoken) {
     // 確認中に別の話を始めたら、確認は保留にして話を先に渡す
     if (pending) pending.done("hold");
     const queued = await working();
-    if (await enter(voiceTag(spoken, screen, quiet) + " " + t)) tell({ type: "sent", text: t, queued }); // 目印は、端末で打ったものと見分けるため
+    const pasted = attached; attached = [];
+    let ok = false;
+    try { ok = await enter([voiceTag(spoken, screen, quiet), t, ...pasted.map((id) => `[${pastes.get(id).type === "txt" ? "文章" : "画像"} ${pastes.get(id).path}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
+    finally { if (!ok) attached = [...pasted, ...attached]; if (pasted.length) tellPastes(); }
+    if (ok) tell({ type: "sent", text: t, queued, pastes: listed(pasted) });
   } catch (e) { fail("入力できませんでした", e); }
 }
 const working = () => herdr("agent", "get", pane).then((o) => JSON.parse(o).result.agent.agent_status === "working", () => false);
@@ -239,8 +261,9 @@ async function press(id, allow) {
 }
 async function hook(h, res) {
   const nothing = () => res.writeHead(200).end();
-  if (h.session_id && h.session_id !== session) { session = h.session_id; tellSpend(); }
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
+  if (h.transcript_path) transcript = h.transcript_path;
+  if (h.session_id && h.session_id !== session) { session = h.session_id; tellSpend(); tell({ type: "session" }); }
   if (h.hook_event_name === "MessageDisplay") {
     nothing();
     if (!readers.has(h.message_id)) { readers.set(h.message_id, new Reader()); tell({ type: "message" }); } // 発言ごとに吹き出しを分ける
@@ -278,8 +301,23 @@ async function hook(h, res) {
   reply(got === "allow" ? { behavior: "allow" } : { behavior: "deny", message: "利用者が断った" });
 }
 
+// ---- 前の会話。Claude Code の記録から読む
+let transcript = "";
+function past() {
+  let text; try { text = readFileSync(transcript, "utf8"); } catch { return []; } // 始まったばかりで、まだ無い
+  return history(text).map(({ files, ...x }) => (files ? { ...x, pastes: listed(files.map(known).filter(Boolean)) } : x));
+}
+/** 記録に出てくる貼ったもの。置き場所の中に残っているものだけ、番号を返す */
+function known(path) {
+  const [, id, type] = path.startsWith(pasteDir + "/") ? /^(\d+)\.(png|jpeg|gif|webp|txt)$/.exec(path.slice(pasteDir.length + 1)) ?? [] : [];
+  if (!id || !existsSync(path)) return null;
+  if (!pastes.has(+id)) pastes.set(+id, { path, type, text: type === "txt" ? readFileSync(path, "utf8").slice(0, 300) : undefined });
+  return +id;
+}
+
 // ---- 受け口（127.0.0.1 だけ）
-const files = { "/": ["index.html", "text/html; charset=utf-8"], "/mic.js": ["mic.js", "text/javascript"] };
+const files = { "/": ["index.html", "text/html; charset=utf-8"], "/mic.js": ["mic.js", "text/javascript"], "/voice.js": ["voice.js", "text/javascript"] };
+for (const f of ["index.js", "mame-yomi.js", "matmul.js", "kome.wasm", "mame-yomi.lzma", "words.lzma", "voice.lzma"]) files["/kome/" + f] = ["kome/" + f, { js: "text/javascript", wasm: "application/wasm" }[f.split(".").pop()] ?? "application/octet-stream", "max-age=86400"];
 async function body(req, max) {
   const parts = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > max) throw new Error("too large"); parts.push(c); }
@@ -293,11 +331,17 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     if (req.method === "GET") {
       const f = files[url.pathname];
-      if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": "no-store" }).end(readFileSync(here + "web/" + f[0]));
+      if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
+      if (url.pathname === "/api/voices") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ voicevox: await hasVoicevox() }));
+      if (url.pathname === "/api/history") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(past()));
       if (url.pathname === "/api/spend") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(spend()));
       if (url.pathname === "/api/audio") {
         const b = audios.get(Number(url.searchParams.get("id")));
         return b ? res.writeHead(200, { "content-type": "audio/wav" }).end(b) : end(404);
+      }
+      if (url.pathname === "/api/image") {
+        const p = pastes.get(Number(url.searchParams.get("id")));
+        return p && p.type !== "txt" ? res.writeHead(200, { "content-type": "image/" + p.type, "x-content-type-options": "nosniff" }).end(readFileSync(p.path)) : end(404);
       }
       if (url.pathname === "/api/live") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
@@ -305,6 +349,7 @@ http.createServer(async (req, res) => {
         device = res; speaking = 0; queue = []; log("device on");
         tell({ type: "ready" });
         tellSpend();
+        tellPastes();
         for (const a of held.values()) card(a, true);
         if (pending) card(pending, false);
         res.on("close", () => { if (device === res) { device = null; queue = []; speaking = 0; words = ""; log("device off"); } });
@@ -325,6 +370,18 @@ http.createServer(async (req, res) => {
       const items = JSON.parse(await body(req, 1e5)).map((id) => ({ id, text: texts.get(id) })).filter((x) => x.text);
       queue.push(...items);
       return end(items.length ? 204 : 404);
+    }
+    if (url.pathname === "/api/attach") return end(attach(await body(req, 20e6), url.searchParams.get("kind") === "text") ? 204 : 415);
+    if (url.pathname === "/api/detach") {
+      const id = Number(url.searchParams.get("id"));
+      if (!attached.includes(id)) return end(404);
+      attached = attached.filter((x) => x !== id); rmSync(pastes.get(id).path, { force: true }); pastes.delete(id); tellPastes();
+      return end(204);
+    }
+    if (url.pathname === "/api/voice") {
+      const want = url.searchParams.get("name");
+      if (want !== "kome" && !(want === "voicevox" && await hasVoicevox())) return end(409);
+      maker = want; return end(204);
     }
     if (url.pathname === "/api/quiet") {
       quiet = url.searchParams.get("on") === "1";
