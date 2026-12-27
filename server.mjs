@@ -192,7 +192,7 @@ async function enter(text) {
         // 考えているだけなら渡さずに待ち、続きの言葉とつなげる
         const think = addressed && j.thinking >= 0.6;
         if (think) tell({ type: "waiting", text: words });
-        deadline = Date.now() + (think ? 20000 : j.finished >= 0.5 ? 0 : j.finished >= 0.2 ? 1500 : 3500);
+        deadline = Date.now() + (think ? 5000 : j.finished >= 0.5 ? 0 : j.finished >= 0.2 ? 1500 : 3500);
       } catch (e) { log("judge", e.message); addressed = true; deadline = Date.now() + 1500; }
       continue;
     }
