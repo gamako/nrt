@@ -76,5 +76,5 @@ test("送り先は一番内側の道具。環境変数だけでは決めない",
   assert.deepEqual(choose(["bash", "herdr", "tmux: server"], env), { kind: "herdr", id: "w1:p1" });
   assert.deepEqual(choose(["zsh", "herdr-core"], { ...env, HC_TERMINAL_ID: "t7" }), { kind: "herdr-core", id: "t7" });
   assert.equal(choose(["bash", "rex"], env), null); // 内側が分かっても、場所が分からなければ送らない
-  assert.equal(choose(["bash", "systemd"], env), null); assert.deepEqual(choose([], { REX_BLOCK: "block:1" }), { kind: "rex", id: "block:1" });
+  assert.equal(choose(["bash", "systemd"], env), null); assert.equal(choose([], env), null); // どれの中でもなければ wrap を使う
 });

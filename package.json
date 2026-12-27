@@ -5,8 +5,26 @@
   "license": "MIT",
   "type": "module",
   "private": true,
-  "bin": { "nrt": "nrt" },
-  "files": ["nrt", "server.mjs", "text.mjs", "terminals.mjs", "voice-prompt.md", "web"],
-  "scripts": { "test": "node --test" },
-  "engines": { "node": ">=22" }
+  "bin": {
+    "nrt": "nrt"
+  },
+  "files": [
+    "nrt",
+    "server.mjs",
+    "text.mjs",
+    "terminals.mjs",
+    "wrap.mjs",
+    "voice-prompt.md",
+    "web"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@lydell/node-pty": "1.2.0-beta.19",
+    "@xterm/headless": "6.0.0"
+  }
 }

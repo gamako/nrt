@@ -1,6 +1,7 @@
 // Claude Code が動いている端末へ、文字とキーを送る。端末の道具（herdr・Herdr Core・Rex・tmux）の違いは、ここだけに置く。
-// 道具を足すときは KINDS に 1 つ足す
+// 道具を足すときは KINDS に 1 つ足す。どの道具の中でもないときは、wrap.mjs を挟んで直接差し込む（wrap）
 import { execFile, execFileSync } from "node:child_process";
+import http from "node:http";
 import { fileURLToPath } from "node:url";
 
 /** コマンドを実行して出力を返す。input は標準入力に渡す */
@@ -9,6 +10,13 @@ const run = (file, args, { input, timeout = 10000 } = {}) => new Promise((ok, no
   p.stdin.on("error", () => {}); p.stdin.end(input);
 });
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** wrap.mjs に送る（body あり）か、画面の文字をもらう（body なし） */
+const ask = (socketPath, body) => new Promise((ok, no) => {
+  const q = http.request({ socketPath, method: body == null ? "GET" : "POST", timeout: 5000 }, (r) => { let t = ""; r.setEncoding("utf8").on("data", (c) => { t += c; }).on("end", () => ok(t)); });
+  q.on("timeout", () => q.destroy(new Error("wrap の返事がありません"))).on("error", no).end(body);
+});
+const BYTES = { esc: "\x1b", enter: "\r" };
 
 /** env: 自分の場所が入る環境変数。process: 親をたどって見分けるための、道具のサーバーの名前。
     paste は貼り付けだけ（Enter は keys で押す）。submit があれば、貼り付けと Enter をまとめて行う。
@@ -46,14 +54,20 @@ export const KINDS = {
       screen: () => run("tmux", ["capture-pane", "-p", "-t", id]),
     }),
   },
+  wrap: {
+    make: (socket) => ({
+      paste: (text) => ask(socket, `\x1b[200~${text}\x1b[201~`),
+      keys: async (...k) => { for (const x of k) await ask(socket, BYTES[x] ?? String.fromCharCode(x.at(-1).charCodeAt(0) & 31)); }, // ctrl+x の形
+      screen: () => ask(socket),
+    }),
+  },
 };
 
 /** 入れ子のときは、一番内側（親をたどって最初に会う道具）に送る。環境変数は外側の分も引き継がれるので、それだけでは決めない。
-    names は親のプログラムの名前（近い順） */
+    names は親のプログラムの名前（近い順）。どれの中でもないか、場所が分からなければ null */
 export function choose(names, env) {
-  for (const n of names) for (const [kind, k] of Object.entries(KINDS)) if (k.process.test(n)) return env[k.env] ? { kind, id: env[k.env] } : null;
-  const set = Object.entries(KINDS).filter(([, k]) => env[k.env]);
-  return set.length === 1 ? { kind: set[0][0], id: env[set[0][1].env] } : null; // 親が見えないときは、候補が 1 つのときだけ
+  for (const n of names) for (const [kind, k] of Object.entries(KINDS)) if (k.process?.test(n)) return env[k.env] ? { kind, id: env[k.env] } : null;
+  return null;
 }
 function parents(pid) {
   const names = [];
@@ -87,9 +101,8 @@ export function open({ kind, id }, busy) {
   };
 }
 
-// nrt から: 送り先を「道具 番号」の形で出す
+// nrt から: 送り先を「道具 番号」の形で出す。引数は、どの道具の中でもないときに使うソケットの場所
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const t = choose(parents(process.ppid), process.env);
-  if (!t) { console.error("herdr・Herdr Core・Rex・tmux のどれかの中で起動してください（入れ子のときは、一番内側の場所が分かりませんでした）"); process.exit(1); }
+  const t = choose(parents(process.ppid), process.env) ?? { kind: "wrap", id: process.argv[2] };
   console.log(`${t.kind} ${t.id}`);
 }

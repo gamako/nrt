@@ -11,7 +11,7 @@
 - 動作を確かめたのは Linux だけ。
 
 ## 用意
-要るもの: [Claude Code](https://code.claude.com/docs)、端末を分けて使う道具（tmux・[herdr](https://herdr.dev)・[Herdr Core](https://github.com/herdrdev/herdr-core)・[Rex](https://superlogical.com) のどれか。声の言葉を Claude Code に入力するのに使う）、Node 22 以上、[Vercel AI Gateway](https://vercel.com/docs/ai-gateway) の API キー。
+要るもの: [Claude Code](https://code.claude.com/docs)、Node 22 以上、[Vercel AI Gateway](https://vercel.com/docs/ai-gateway) の API キー。
 
 ```sh
 npm install -g github:gamako/norito
@@ -19,7 +19,7 @@ nrt key    # API キーを貼り付けて Enter（初回だけ）
 ```
 
 ## 使い方
-1. tmux や herdr などの中で、作業したいフォルダーから起動する。引数はそのまま `claude` に渡る（`nrt -c` で前の続き）。
+1. 作業したいフォルダーから起動する。引数はそのまま `claude` に渡る（`nrt -c` で前の続き）。
    ```sh
    nrt
    ```
@@ -50,7 +50,7 @@ ssh -L 8790:127.0.0.1:8790 接続先
 - **声**: ふだんは kome-tts。VOICEVOX が 127.0.0.1:50021 で動いていれば、画面の下で選べる。
 - **許可**: 答えずに別の話を始めるか 60 秒経つと保留になり、Claude は先へ進む。保留は画面に残り、後で「許可」を押すと、同じ操作を 10 分以内に 1 回だけやり直す。
 - **今すぐ渡す**: コマンドの実行中なら裏で続き、文を書いている途中なら中断する。
-- **入力する先**: `nrt` を起動したペイン。herdr の中で tmux を開くような入れ子のときは、親のプログラムをたどって、一番内側に送る。確認の画面が出ている間は、答えたことにならないように、言葉を渡さない。
+- **入力のしかた**: tmux・[herdr](https://herdr.dev)・[Herdr Core](https://github.com/herdrdev/herdr-core)・[Rex](https://superlogical.com) の中で起動すると、その道具を使って、`nrt` のいるペインに言葉を入力する。入れ子のときは、親のプログラムをたどって、一番内側に送る。どれの中でもなければ、端末と Claude Code の間に入って、入力に直接差し込む（このときは Ctrl+Z で止められない）。確認の画面が出ている間は、答えたことにならないように、言葉を渡さない。
 - **目印**: 声の言葉の頭に「[声 話し始め〜話し終わり]」が付く。話し始めたときにまだ画面に出ていなかった文なども書き、質問と返事の取り違えを防ぐ。
 - **前の会話**: 画面を開くと、Claude Code の記録から新しい方の 120 発言を並べる。
 - つなげる画面は 1 つ。後から開いた方が使う。`claude` を終わると、画面の受け口も終わる。
@@ -81,6 +81,7 @@ ssh -L 8790:127.0.0.1:8790 接続先
 - `nrt`: フック・auto モード・話し方の指示（`voice-prompt.md`）を付けて `claude` を起動する。Claude Code の設定ファイルは変えない
 - `server.mjs`: 声 → 文字（`microsoft/mai-transcribe-2.5`）→ 言い終わりの判定（`typesafe-ai/jev-1.16.0`）→ `terminals.mjs` で入力。返事は `MessageDisplay` フックで受ける
 - `terminals.mjs`: 自分のいるペインを見つけて、文字とキーを送る。道具ごとの違いはここだけにあり、足すときは `KINDS` に 1 つ足す
+- `wrap.mjs`: tmux などの外で起動したときに、端末と `claude` の間に入る
 - `text.mjs`: 文字の処理。`node --test` で確かめる
 - `web/`: 画面。`mic.js` はマイクの声の切り出し、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し
 

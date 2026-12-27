@@ -1,5 +1,5 @@
 #!/bin/bash
-# 声で話せる Claude Code を起動する（herdr・Herdr Core・Rex・tmux の中で）。引数はそのまま claude に渡す
+# 声で話せる Claude Code を起動する。引数はそのまま claude に渡す
 # nrt key は Vercel AI Gateway の API キーの登録、nrt url は画面の URL の表示
 set -eu
 here=$(dirname "$(readlink -f "$0")")
@@ -28,8 +28,10 @@ NORITO_WEB_KEY=$(cat "$NORITO_STATE/web-key")
 url="http://localhost:$NORITO_PORT/?key=$NORITO_WEB_KEY"
 if [ "${1:-}" = url ]; then echo "$url"; exit; fi
 [ -s "$NORITO_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
-# 声の言葉を入力する先（自分のいるペイン）
-NORITO_TERMINAL=$(node "$here/terminals.mjs") || exit 1
+# 声の言葉を入力する先。tmux などの中なら自分のいるペイン、どれの中でもなければ、claude との間に wrap.mjs を挟む
+socket=$NORITO_STATE/input-$NORITO_PORT.sock
+NORITO_TERMINAL=$(node "$here/terminals.mjs" "$socket")
+wrap=(); case $NORITO_TERMINAL in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
 export NORITO_TERMINAL
 # 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
 export NORITO_PASTES=${NORITO_PASTES:-$HOME/.cache/norito/pastes}
@@ -46,4 +48,4 @@ hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","hea
 # 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す。server の用意ができるまで少し待つ
 begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NORITO_STATE/hook-header\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NORITO_PORT")
 settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NORITO_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
-exec claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion
+exec ${wrap[@]+"${wrap[@]}"} claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion
