@@ -62,6 +62,20 @@ export function voiceTag({ from, to, reading }, screen) {
   return `[声 ${clock(from)}〜${clock(to)}` + (reading ? `・「${head(reading)}」の読み上げ中に話し始めた` : "")
     + (unseen ? `・話し始めたとき、「${head(unseen.text)}」から後の文はまだ画面に出ていなかった` : "") + "]";
 }
+const day = (t) => { const d = new Date(t); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
+/** 費用の集計。session は Claude Code の会話の番号（koe -c で続けても同じ）。分からない間の分は、起動してからの分として数える */
+export function summary(rows, { session, boot, now }) {
+  const sum = (list) => list.reduce((n, r) => n + r.usd, 0), days = new Map();
+  for (const r of rows) {
+    const k = day(r.time), d = days.get(k) ?? { day: k, hear: 0, judge: 0, count: 0, seconds: 0 };
+    d[r.kind === "transcription" ? "hear" : "judge"] += r.usd; d.count++; d.seconds += r.seconds ?? 0;
+    days.set(k, d);
+  }
+  return {
+    session: sum(rows.filter((r) => (r.session ? r.session === session : r.time >= boot))), today: sum(rows.filter((r) => day(r.time) === day(now))),
+    last24h: sum(rows.filter((r) => r.time > now - 86400e3)), total: sum(rows), days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)),
+  };
+}
 /** 許可の確認で画面に出す中身。Bash の説明文は Claude が書いた飾りなので除く */
 export function operation(tool, input = {}, cwd = "") {
   const { description, ...rest } = input;

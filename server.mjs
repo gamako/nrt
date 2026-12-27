@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { readFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { Reader, answer, isNow, isStop, operation, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.KOE_PORT || 8790), pane = process.env.HERDR_PANE_ID, owner = Number(process.env.KOE_OWNER || 0);
@@ -19,11 +19,13 @@ if (owner) setInterval(() => { try { process.kill(owner, 0); } catch { process.e
 
 // ---- 外の API（yrsr の src/voice.zig と同じ呼び方。学習に使わせない）
 const spendFile = here + "spend.jsonl";
-let spent = [];
+const boot = Date.now();
+let spent = [], session;
 try { spent = readFileSync(spendFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* 初回 */ }
-async function gateway(kind, model, body) {
-  spent = spent.filter((s) => s.time > Date.now() - 86400e3);
-  if (spent.reduce((n, s) => n + s.usd, 0) >= dailyUsd) throw new Error("音声の 1 日の費用の上限に達しました");
+const spend = () => ({ ...summary(spent, { session, boot, now: Date.now() }), limit: dailyUsd });
+const tellSpend = () => { const { session, today } = spend(); tell({ type: "spend", session, today }); };
+async function gateway(kind, model, body, more) {
+  if (spent.reduce((n, s) => (s.time > Date.now() - 86400e3 ? n + s.usd : n), 0) >= dailyUsd) throw new Error("音声の 1 日の費用の上限に達しました");
   const r = await fetch(`https://ai-gateway.vercel.sh/v4/ai/${kind}-model`, {
     method: "POST", signal: AbortSignal.timeout(15000), body: JSON.stringify(body),
     headers: {
@@ -33,8 +35,9 @@ async function gateway(kind, model, body) {
   });
   if (!r.ok) throw new Error(`${kind} ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const reply = await r.json();
-  const s = { time: Date.now(), usd: Number(reply.providerMetadata?.gateway?.cost) || 0, kind };
+  const s = { time: Date.now(), usd: Number(reply.providerMetadata?.gateway?.cost) || 0, kind, session, ...more };
   spent.push(s); appendFileSync(spendFile, JSON.stringify(s) + "\n", { mode: 0o600 });
+  tellSpend();
   return reply;
 }
 const noTraining = { disallowPromptTraining: true };
@@ -48,7 +51,7 @@ function wav(pcm) {
 async function hear(pcm) {
   const r = await gateway("transcription", "microsoft/mai-transcribe-2.5", {
     audio: wav(pcm).toString("base64"), mediaType: "audio/wav", providerOptions: { gateway: noTraining, microsoft: { language: "ja" } },
-  });
+  }, { seconds: pcm.length / 32000 });
   return (r.text ?? "").trim();
 }
 async function judge(text) {
@@ -234,6 +237,7 @@ async function press(id, allow) {
 }
 async function hook(h, res) {
   const nothing = () => res.writeHead(200).end();
+  if (h.session_id && h.session_id !== session) { session = h.session_id; tellSpend(); }
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
   if (h.hook_event_name === "MessageDisplay") {
     nothing();
@@ -288,6 +292,7 @@ http.createServer(async (req, res) => {
     if (req.method === "GET") {
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": "no-store" }).end(readFileSync(here + "web/" + f[0]));
+      if (url.pathname === "/api/spend") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(spend()));
       if (url.pathname === "/api/audio") {
         const b = audios.get(Number(url.searchParams.get("id")));
         return b ? res.writeHead(200, { "content-type": "audio/wav" }).end(b) : end(404);
@@ -297,6 +302,7 @@ http.createServer(async (req, res) => {
         if (device) { tell({ type: "taken" }); device.end(); }
         device = res; speaking = 0; queue = []; log("device on");
         tell({ type: "ready" });
+        tellSpend();
         for (const a of held.values()) card(a, true);
         if (pending) card(pending, false);
         res.on("close", () => { if (device === res) { device = null; queue = []; speaking = 0; words = ""; log("device off"); } });

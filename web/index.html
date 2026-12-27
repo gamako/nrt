@@ -34,13 +34,19 @@ footer>*{max-width:42rem;margin:0 auto}#bar{display:flex;align-items:center;gap:
 button{flex:none;font:inherit;font-weight:600;padding:.6rem 1.3rem;border-radius:2rem;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
 [data-state=off] #go,#mute.off{background:light-dark(#2f7d4a,#7fcf98);color:light-dark(#fff,#132018);border-color:transparent}
 button:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+#spend{font-size:inherit;font-weight:400;padding:0 .3rem;border:0;text-decoration:underline;text-underline-offset:.2em}#spend[hidden]{display:none}
+dialog{max-width:min(42rem,94vw);max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:1rem;background:var(--card);color:var(--ink);padding:1.2rem 1.4rem}dialog::backdrop{background:#0006}
+dialog h2{font-size:1.1rem;margin:0 0 .6rem}dl{display:flex;flex-wrap:wrap;gap:.4rem 1.8rem;margin:0 0 1rem}dl div{min-width:6rem}dt{font-size:.8rem;color:var(--dim)}dd{margin:0;font-size:1.15rem;font-weight:650;font-variant-numeric:tabular-nums}
+.wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:.3rem .7rem;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-weight:500;color:var(--dim)}
+.dim{color:var(--dim);font-size:.8rem}dialog form{text-align:right}
 small{display:block;color:var(--dim);font-size:.75rem;line-height:1.5;margin-top:.6rem}
 @media(prefers-reduced-motion:reduce){#orb i{animation:none!important;transform:none}}
 </style>
 <body data-state="off">
 <div id="view"><main id="log"><div id="list"></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
 <footer><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="mute" hidden>マイクを止める</button><button id="go">声で話す</button></div>
-<small>声: VOICEVOX:ずんだもん。話している間の声は文字にするため外（Vercel・Microsoft）に送られます。</small></footer>
+<small>声: VOICEVOX:ずんだもん。話している間の声は文字にするため外（Vercel・Microsoft）に送られます。<button id="spend" hidden></button></small></footer>
+<dialog id="stats" aria-label="使った金額"><h2>使った金額</h2><dl></dl><div class="wide"><table><thead><tr><th>日付<th>聞き取り<th>判定<th>合計<th>回数<th>話した時間</thead><tbody></tbody></table></div><p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p><form method="dialog"><button>閉じる</button></form></dialog>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -156,6 +162,7 @@ const got = {
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
   sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); if (m.queued && !note) waitTurn(p); rest(); },
+  spend: showSpend,
   now: () => { unsketch(); unqueue(); rest(); },
   ignored: (m) => {
     unsketch();
@@ -191,6 +198,18 @@ function waitTurn(p) {
   put(b, p);
 }
 const unqueue = () => { for (const b of document.querySelectorAll("button.now")) b.remove(); };
+const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
+function showSpend(m) { $("spend").hidden = false; $("spend").textContent = `この会話 ${usd(m.session)}・今日 ${usd(m.today)}`; }
+// 話し始める前から見られるようにする
+fetch("/api/spend").then((r) => r.json()).then(showSpend).catch(() => {});
+$("spend").onclick = async () => {
+  const r = await fetch("/api/spend").catch(() => null); if (!r?.ok) return add("bad", "金額を読めませんでした。");
+  const s = await r.json(); showSpend(s);
+  const el = (tag, t) => { const e = document.createElement(tag); e.textContent = t; return e; };
+  $("stats").querySelector("dl").replaceChildren(...[["この会話", usd(s.session)], ["今日", usd(s.today)], ["直近 24 時間", `${usd(s.last24h)} / 上限 ${usd(s.limit)}`], ["これまで全部", usd(s.total)]].map(([k, v]) => { const d = document.createElement("div"); d.append(el("dt", k), el("dd", v)); return d; }));
+  $("stats").querySelector("tbody").replaceChildren(...s.days.map((d) => { const tr = document.createElement("tr"); tr.append(...[d.day, usd(d.hear), usd(d.judge), usd(d.hear + d.judge), d.count, d.seconds ? (d.seconds / 60).toFixed(1) + " 分" : "—"].map((t) => el("td", t))); return tr; }));
+  $("stats").showModal();
+};
 const cardOf = (id) => $("list").querySelector(`[data-id="${id}"]`);
 /** 答えた確認は、その場所で 1 行にする */
 function settle(id, text) {
