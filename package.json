@@ -1,0 +1,12 @@
+{
+  "name": "norito",
+  "version": "0.1.0",
+  "description": "声で話せる Claude Code",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "bin": { "nrt": "nrt" },
+  "files": ["nrt", "server.mjs", "text.mjs", "voice-prompt.md", "web"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=22" }
+}

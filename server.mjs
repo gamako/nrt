@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 if (owner) setInterval(() => { try { process.kill(owner, 0); } catch { process.exit(0); } }, 2000);
 
 // ---- 外の API（学習に使わせない）
-const spendFile = here + "spend.jsonl";
+const spendFile = (process.env.NORITO_STATE || homedir() + "/.local/state/norito") + "/spend.jsonl";
 const boot = Date.now();
 let spent = [], session;
 try { spent = readFileSync(spendFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* 初回 */ }
