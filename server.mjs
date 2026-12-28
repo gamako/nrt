@@ -8,18 +8,18 @@ import { Reader, answer, history, imageType, isNow, isStop, operation, summary, 
 import { open } from "./terminals.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const port = Number(process.env.NORITO_PORT || 8790), owner = Number(process.env.NORITO_OWNER || 0);
-const key = readFileSync(process.env.NORITO_KEY_FILE || homedir() + "/.config/norito/vercel-key", "utf8").trim();
-const voicevox = process.env.NORITO_VOICEVOX_URL || "http://127.0.0.1:50021";
-const speaker = process.env.NORITO_SPEAKER || "3", speed = Number(process.env.NORITO_SPEED || 1.3);
-const dailyUsd = Number(process.env.NORITO_DAILY_USD || 1);
+const port = Number(process.env.NRT_PORT || 8790), owner = Number(process.env.NRT_OWNER || 0);
+const key = readFileSync(process.env.NRT_KEY_FILE || homedir() + "/.config/nrt/vercel-key", "utf8").trim();
+const voicevox = process.env.NRT_VOICEVOX_URL || "http://127.0.0.1:50021";
+const speaker = process.env.NRT_SPEAKER || "3", speed = Number(process.env.NRT_SPEED || 1.3);
+const dailyUsd = Number(process.env.NRT_DAILY_USD || 1);
 const log = (...x) => console.log(new Date().toISOString(), ...x);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 if (owner) setInterval(() => { try { process.kill(owner, 0); } catch { process.exit(0); } }, 2000);
 
 // ---- 外の API（学習に使わせない）
-const spendFile = (process.env.NORITO_STATE || homedir() + "/.local/state/norito") + "/spend.jsonl";
+const spendFile = (process.env.NRT_STATE || homedir() + "/.local/state/nrt") + "/spend.jsonl";
 const boot = Date.now();
 let spent = [], session;
 try { spent = readFileSync(spendFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* 初回 */ }
@@ -133,7 +133,7 @@ function drop() {
 })();
 
 // ---- 画面に貼った画像と文章。ファイルに置き、次に渡す言葉に場所を付ける
-const pasteDir = process.env.NORITO_PASTES || homedir() + "/.cache/norito/pastes";
+const pasteDir = process.env.NRT_PASTES || homedir() + "/.cache/nrt/pastes";
 const pastes = new Map(); let attached = [], pasteId = Date.now(); // 番号 → 場所と種類、まだ渡していない番号
 try { for (const f of readdirSync(pasteDir)) if (/^\d+\.(png|jpeg|gif|webp|txt)$/.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
 const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text }));
@@ -151,7 +151,7 @@ function attach(bytes, isText) {
 let spoken = null, segment = null; // words を話した時刻と、今の一区切りの始まり
 let hearing = false, words = "", segments = [], deadline = 0, addressed = true, lastReply = "";
 let turn = false; // Claude が作業中か（フックで知る）
-const [kind, ...place] = (process.env.NORITO_TERMINAL ?? "").split(" ");
+const [kind, ...place] = (process.env.NRT_TERMINAL ?? "").split(" ");
 const terminal = open({ kind, id: place.join(" ") }, () => turn);
 /** 渡さなかった言葉。画面で押されたら渡す */
 const ignored = new Map(); let ignoredId = Date.now();
@@ -266,7 +266,7 @@ async function hook(h, res) {
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
   if (h.transcript_path) transcript = h.transcript_path;
   if (h.session_id && h.session_id !== session) { session = h.session_id; tellSpend(); tell({ type: "session" }); }
-  if (h.hook_event_name === "SessionStart") return res.writeHead(200, { "content-type": "application/json" }).end(["startup", "resume"].includes(h.source) ? JSON.stringify({ systemMessage: "norito の画面: " + pageUrl() }) : "");
+  if (h.hook_event_name === "SessionStart") return res.writeHead(200, { "content-type": "application/json" }).end(["startup", "resume"].includes(h.source) ? JSON.stringify({ systemMessage: "nrt の画面: " + pageUrl() }) : "");
   if (h.hook_event_name === "UserPromptSubmit") { turn = true; return nothing(); }
   if (["Stop", "StopFailure", "Interrupt"].includes(h.hook_event_name)) turn = false;
   if (h.hook_event_name === "MessageDisplay") {
@@ -329,9 +329,9 @@ async function body(req, max) {
   return Buffer.concat(parts);
 }
 /** 合言葉。初めは URL で受け取り、あとはブラウザが覚えたもの（Cookie）で見る。フックはヘッダーで送る */
-const webKey = process.env.NORITO_WEB_KEY ?? "", cookie = "norito_" + port;
-if (webKey.length < 20) throw new Error("NORITO_WEB_KEY がありません。nrt から起動してください");
-const openedFile = (process.env.NORITO_STATE || homedir() + "/.local/state/norito") + "/opened"; // 最後に開かれた合言葉の印。中身は合言葉のハッシュ
+const webKey = process.env.NRT_WEB_KEY ?? "", cookie = "nrt_" + port;
+if (webKey.length < 20) throw new Error("NRT_WEB_KEY がありません。nrt から起動してください");
+const openedFile = (process.env.NRT_STATE || homedir() + "/.local/state/nrt") + "/opened"; // 最後に開かれた合言葉の印。中身は合言葉のハッシュ
 const mark = createHash("sha256").update(webKey).digest("hex");
 /** Claude Code の中に出す画面の URL。一度開いた後は、合言葉を出さない */
 function pageUrl() {
@@ -350,8 +350,8 @@ http.createServer(async (req, res) => {
       writeFileSync(openedFile, mark, { mode: 0o600 });
       return res.writeHead(303, { location: "/", "set-cookie": `${cookie}=${webKey}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
     }
-    if (req.method === "POST" && url.pathname === "/hook" ? !isKey(req.headers["x-norito"]) : !hasCookie(req))
-      return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>norito</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
+    if (req.method === "POST" && url.pathname === "/hook" ? !isKey(req.headers["x-nrt"]) : !hasCookie(req))
+      return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
@@ -380,7 +380,7 @@ http.createServer(async (req, res) => {
       }
       return end(404);
     }
-    if (req.method !== "POST" || !req.headers["x-norito"]) return end(403);
+    if (req.method !== "POST" || !req.headers["x-nrt"]) return end(403);
     if (url.pathname === "/hook") return await hook(JSON.parse(await body(req, 32e6)), res);
     if (url.pathname === "/api/start") {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す

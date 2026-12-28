@@ -32,7 +32,7 @@ export const KINDS = {
   },
   "herdr-core": {
     env: "HC_TERMINAL_ID", process: /^(herdr-core|hc)$/,
-    make: (id, bin = process.env.NORITO_HC || "hc") => ({
+    make: (id, bin = process.env.NRT_HC || "hc") => ({
       submit: (text) => run(bin, ["send", id, text], { timeout: 70000 }), // 人が打ちかけの文を、最長 60 秒待つ
       keys: (...k) => run(bin, ["keys", id, ...k]),
       screen: () => run(bin, ["read", id]),
@@ -49,7 +49,7 @@ export const KINDS = {
   tmux: {
     env: "TMUX_PANE", process: /^tmux(: server)?$/,
     make: (id) => ({
-      paste: async (text) => { const b = "norito-" + process.pid; await run("tmux", ["load-buffer", "-b", b, "-"], { input: text }); await run("tmux", ["paste-buffer", "-p", "-d", "-b", b, "-t", id]); },
+      paste: async (text) => { const b = "nrt-" + process.pid; await run("tmux", ["load-buffer", "-b", b, "-"], { input: text }); await run("tmux", ["paste-buffer", "-p", "-d", "-b", b, "-t", id]); },
       keys: (...k) => run("tmux", ["send-keys", "-t", id, ...k.map((x) => ({ esc: "Escape", enter: "Enter" })[x] ?? x.replace("ctrl+", "C-"))]),
       screen: () => run("tmux", ["capture-pane", "-p", "-t", id]),
     }),

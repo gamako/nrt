@@ -3,7 +3,7 @@
 # nrt key は Vercel AI Gateway の API キーの登録、nrt url は画面の URL の表示
 set -eu
 here=$(dirname "$(readlink -f "$0")")
-export NORITO_KEY_FILE=${NORITO_KEY_FILE:-$HOME/.config/norito/vercel-key}
+export NRT_KEY_FILE=${NRT_KEY_FILE:-$HOME/.config/nrt/vercel-key}
 if [ "${1:-}" = key ]; then
     [ $# = 1 ] || { echo "使い方: nrt key（キーは、この後に貼り付けます）" >&2; exit 1; }
     [ ! -t 0 ] || printf 'Vercel AI Gateway の API キーを貼り付けて Enter（画面には出ません）: ' >&2
@@ -12,40 +12,40 @@ if [ "${1:-}" = key ]; then
     key=${key//[[:space:]]/}
     [ -n "$key" ] || { echo "空なので、登録しませんでした" >&2; exit 1; }
     umask 077
-    mkdir -p "$(dirname "$NORITO_KEY_FILE")"
-    printf '%s\n' "$key" >"$NORITO_KEY_FILE.new"
-    mv "$NORITO_KEY_FILE.new" "$NORITO_KEY_FILE"
-    echo "登録しました: $NORITO_KEY_FILE"
+    mkdir -p "$(dirname "$NRT_KEY_FILE")"
+    printf '%s\n' "$key" >"$NRT_KEY_FILE.new"
+    mv "$NRT_KEY_FILE.new" "$NRT_KEY_FILE"
+    echo "登録しました: $NRT_KEY_FILE"
     exit
 fi
 # ログ・使った金額の記録・画面の合言葉
-export NORITO_STATE=${NORITO_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/norito}
-(umask 077; mkdir -p "$NORITO_STATE")
-export NORITO_PORT=${NORITO_PORT:-8790}
+export NRT_STATE=${NRT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/nrt}
+(umask 077; mkdir -p "$NRT_STATE")
+export NRT_PORT=${NRT_PORT:-8790}
 # 画面を開くための合言葉。初めに 1 回だけ作り、使い回す（ブラウザは一度開けば覚える）
-[ -s "$NORITO_STATE/web-key" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr '+/' '-_' >"$NORITO_STATE/web-key")
-NORITO_WEB_KEY=$(cat "$NORITO_STATE/web-key")
-url="http://localhost:$NORITO_PORT/?key=$NORITO_WEB_KEY"
+[ -s "$NRT_STATE/web-key" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr '+/' '-_' >"$NRT_STATE/web-key")
+NRT_WEB_KEY=$(cat "$NRT_STATE/web-key")
+url="http://localhost:$NRT_PORT/?key=$NRT_WEB_KEY"
 if [ "${1:-}" = url ]; then echo "$url"; exit; fi
-[ -s "$NORITO_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
+[ -s "$NRT_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
 # 声の言葉を入力する先。tmux などの中なら自分のいるペイン、どれの中でもなければ、claude との間に wrap.mjs を挟む
-socket=$NORITO_STATE/input-$NORITO_PORT.sock
-NORITO_TERMINAL=$(node "$here/terminals.mjs" "$socket")
-wrap=(); case $NORITO_TERMINAL in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
-export NORITO_TERMINAL
+socket=$NRT_STATE/input-$NRT_PORT.sock
+NRT_TERMINAL=$(node "$here/terminals.mjs" "$socket")
+wrap=(); case $NRT_TERMINAL in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
+export NRT_TERMINAL
 # 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
-export NORITO_PASTES=${NORITO_PASTES:-$HOME/.cache/norito/pastes}
-(umask 077; mkdir -p "$NORITO_PASTES")
-if (exec 3<>"/dev/tcp/127.0.0.1/$NORITO_PORT") 2>/dev/null; then
-    echo "ポート $NORITO_PORT は使用中です（NORITO_PORT で変えられます）" >&2; exit 1
+export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
+(umask 077; mkdir -p "$NRT_PASTES")
+if (exec 3<>"/dev/tcp/127.0.0.1/$NRT_PORT") 2>/dev/null; then
+    echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1
 fi
 # 合言葉は、ほかの人にも見えるコマンドの引数には書かず、環境変数とファイルで渡す
-export NORITO_WEB_KEY
-(umask 077; echo "x-norito: $NORITO_WEB_KEY" >"$NORITO_STATE/hook-header")
+export NRT_WEB_KEY
+(umask 077; echo "x-nrt: $NRT_WEB_KEY" >"$NRT_STATE/hook-header")
 # この後 exec するので、$$ が claude の番号になる。claude が終われば server も終わる
-NORITO_OWNER=$$ node "$here/server.mjs" >>"$NORITO_STATE/norito.log" 2>&1 </dev/null &
-hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-norito":"$NORITO_WEB_KEY"},"allowedEnvVars":["NORITO_WEB_KEY"],"timeout":%s}]}]' "$NORITO_PORT" "$1"; }
+NRT_OWNER=$$ node "$here/server.mjs" >>"$NRT_STATE/nrt.log" 2>&1 </dev/null &
+hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-nrt":"$NRT_WEB_KEY"},"allowedEnvVars":["NRT_WEB_KEY"],"timeout":%s}]}]' "$NRT_PORT" "$1"; }
 # 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す。server の用意ができるまで少し待つ
-begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NORITO_STATE/hook-header\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NORITO_PORT")
-settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NORITO_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
+begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NRT_STATE/hook-header\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NRT_PORT")
+settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NRT_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
 exec ${wrap[@]+"${wrap[@]}"} claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion

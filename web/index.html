@@ -1,5 +1,5 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>norito — 声で Claude Code</title>
+<title>nrt — 声で Claude Code</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#171816);--card:light-dark(#fff,#232522);--ink:light-dark(#22241f,#e9eae4);--dim:light-dark(#666a60,#a0a499);
 --line:light-dark(#dddcd4,#383b36);--me:light-dark(#dcebdc,#2b4532);--now:light-dark(#fff0b3,#5a4d16);--bad:light-dark(#b3261e,#ffb4ab);--c:var(--dim)}
@@ -191,7 +191,7 @@ function rest() {
 /** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
 function hearing(t, words) { state("hear", t); if (words != null) sketch(words); clearTimeout(idle); idle = setTimeout(rest, 8000); }
 
-const post = (path, body) => fetch(path, { method: "POST", headers: { "x-norito": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
+const post = (path, body) => fetch(path, { method: "POST", headers: { "x-nrt": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
 function playing() { mic?.port.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); }
 function hush() {
   round++; at = 0; jobs = []; chain = Promise.resolve();
