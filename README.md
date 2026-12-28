@@ -1,8 +1,8 @@
-# norito（祝詞）: 声で話せる Claude Code
+# nrt: 声で話せる Claude Code
 
 ブラウザをマイクとスピーカーにして、キーを使わずに Claude Code と話す。話した言葉は Claude Code に渡り、返事は画面に出て、声でも読まれる。考えながら話しても、言い終わるまで待つ。SSH の先で動く Claude Code とも話せる。
 
-祝詞（のりと）は、神前で声に出して唱える言葉。
+名前は祝詞（のりと・norito）から。神前で声に出して唱える言葉。
 
 ## 始める前に
 - **声は外に送られる。** 文字にするため、話している間の声が、部屋のほかの人の声も含めて Vercel と Microsoft に送られる。言い終わりの判定のため、文字にした言葉と、直前の返事の終わり 1,000 文字も Vercel に送られる。読み上げる声は、手元のブラウザの中で作る。
@@ -14,7 +14,7 @@
 要るもの: [Claude Code](https://code.claude.com/docs)、Node 22 以上、[Vercel AI Gateway](https://vercel.com/docs/ai-gateway) の API キー。
 
 ```sh
-npm install -g github:gamako/norito
+npm install -g github:gamako/nrt
 nrt key    # API キーを貼り付けて Enter（初回だけ）
 ```
 
