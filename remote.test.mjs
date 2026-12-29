@@ -46,6 +46,10 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   assert.equal((await post("/api/attach?client=" + me, Buffer.from("89504e470d0a1a0a0000", "hex"))).status, 204);
   const { id } = await until("貼ったもの", () => last("pastes")?.items[0]), there = `${far}/.cache/nrt/pastes/${id}.png`; assert.ok(existsSync(there));
   await say(2); await until("場所が届く", () => typed().includes(`二つ目です。 [画像 ${there}]`));
+  assert.equal((await post(`/api/attach?client=${me}&name=${encodeURIComponent("../見積 [1].pdf")}`, Buffer.from("%PDF-"))).status, 204);
+  await until("渡したファイル", () => last("pastes")?.items[0]?.name === ".._見積_1_.pdf");
+  const sent = `${far}/.cache/nrt/pastes/${last("pastes").items[0].id}-.._見積_1_.pdf`; assert.equal(readFileSync(sent, "utf8"), "%PDF-");
+  await say(2); await until("ファイルの場所が届く", () => typed().includes(`[ファイル ${sent}]`));
   assert.equal((await fire({ ...ls, tool_name: "Read", tool_input: { file_path: there } }, "wait")).hookSpecificOutput.decision.behavior, "allow");
   writeFileSync(far + "/t.jsonl", [`[声 1] 見て [画像 ${there}]`, `[声 1] これも [画像 ${dir}/pastes/${id}.png]`].map((content) => JSON.stringify({ type: "user", message: { content } })).join("\n"));
   await fire({ hook_event_name: "Notification", transcript_path: far + "/t.jsonl" });

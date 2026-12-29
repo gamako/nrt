@@ -64,6 +64,10 @@ export function imageType(b) {
   const s = b.subarray(0, 12).toString("latin1");
   return s.startsWith("\x89PNG\r\n") ? "png" : s.startsWith("\xff\xd8\xff") ? "jpeg" : /^GIF8[79]a/.test(s) ? "gif" : s.startsWith("RIFF") && s.endsWith("WEBP") ? "webp" : null;
 }
+/** 貼ったものの置き場所でのファイル名。画像と文章は「番号.種類」、ほかのファイルは「番号-元の名前」 */
+export const PASTE = /^(\d+)(?:\.(png|jpeg|gif|webp|txt)|-([\p{L}\p{M}\p{N}._-]{1,60}))$/u;
+/** 元の名前を、場所の中に書いても紛れない形にする。長いときは、種類が分かるように後ろを残す */
+export const safeName = (name) => [...name.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "_")].slice(-60).join("") || "file";
 const clock = (t) => new Date(t).toTimeString().slice(0, 8);
 const head = (s) => { const t = typed(s).replace(/[\[\]「」*`|]/g, "").trim(); return t.length > 25 ? t.slice(0, 25) + "…" : t; };
 /** 声の入力に付ける目印。話した時刻と、話し始めたときに読めていなかった文を伝える。
@@ -103,7 +107,7 @@ export function history(jsonl, max = 120) {
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
     const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
     if (tag) quiet = tag.includes("・読み上げなし");
-    const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章) ([^\]]+)\]/g, (all, path) => (tag ? (files.push(path), "") : all));
+    const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章|ファイル) ([^\]]+)\]/g, (all, path) => (tag ? (files.push(path), "") : all));
     out.push({ me, files });
   }
   return out.slice(-max);

@@ -6,11 +6,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { Sessions, note } from "./sessions.mjs";
+import { PASTE } from "./text.mjs";
 import { HELLO, VERSION, lines, send } from "./wire.mjs";
 
 process.umask(0o077);
 const base = homedir() + "/.local/state/nrt", plainDir = base + "/plain", serverFile = plainDir + "/server", socketFile = `${base}/relay-${process.pid}.sock`;
-const pasteDir = homedir() + "/.cache/nrt/pastes", PASTE = /^\d+\.(png|jpeg|gif|webp|txt)$/;
+const pasteDir = homedir() + "/.cache/nrt/pastes";
 const key = randomBytes(24).toString("base64url"), pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${key}"\n`;
 const sessions = new Sessions(base + "/none", plainDir, { guard: () => mustOwn() }); // nrt claude で起動したものは扱わない
 const out = (m) => send(process.stdout, m);

@@ -7,7 +7,7 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, rea
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Reader, answer, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { PASTE, Reader, answer, imageType, isNow, isStop, operation, safeName, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 
@@ -207,17 +207,18 @@ function drop() {
 // ---- 画面に貼った画像と文章。ファイルに置き、次に渡す言葉に場所を付ける
 const pasteDir = process.env.NRT_PASTES || homedir() + "/.cache/nrt/pastes";
 const pastes = new Map(); let pasteId = Date.now(); // 番号 → 場所と種類
-try { for (const f of readdirSync(pasteDir)) if (/^\d+\.(png|jpeg|gif|webp|txt)$/.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
-const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text }));
+try { for (const f of readdirSync(pasteDir)) if (PASTE.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
+const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text, name: pastes.get(id).name }));
+const KIND = { txt: "文章", file: "ファイル" }; // ほかは画像
 const tellPastes = () => tell({ type: "pastes", items: listed(current?.attached ?? []) });
-async function attach(s, bytes, isText) {
-  const type = isText ? bytes.length && "txt" : imageType(bytes);
-  if (!type) return false;
-  const id = ++pasteId, path = `${pasteDir}/${id}.${type}`;
+async function attach(s, bytes, isText, name) {
+  if (!bytes.length) return false;
+  const type = isText ? "txt" : imageType(bytes) ?? "file", called = type === "file" ? safeName(name) : undefined;
+  const id = ++pasteId, file = called ? `${id}-${called}` : `${id}.${type}`, path = `${pasteDir}/${file}`;
   writeFileSync(path, bytes, { mode: 0o600 });
   // 別の機械の相手には、そこにも置く。画面に出すのは、いつも手元のもの
-  const there = s.host ? await s.paste(`${id}.${type}`, bytes) : path;
-  pastes.set(id, { path, there, type, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); s.attached.push(id); tellPastes();
+  const there = s.host ? await s.paste(file, bytes) : path;
+  pastes.set(id, { path, there, type, name: called, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); s.attached.push(id); tellPastes();
   return true;
 }
 
@@ -246,7 +247,7 @@ async function submit(s, text, spoken) {
     const queued = await terminal.working();
     const pasted = s.attached; s.attached = [];
     let ok = false;
-    try { ok = await enter(s, [voiceTag(spoken, s.screen, quiet), t, ...pasted.map((id) => `[${pastes.get(id).type === "txt" ? "文章" : "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
+    try { ok = await enter(s, [voiceTag(spoken, s.screen, quiet), t, ...pasted.map((id) => `[${KIND[pastes.get(id).type] ?? "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
     finally { if (!ok) s.attached = [...pasted, ...s.attached]; if (pasted.length) tellPastes(); }
     if (ok) tellTo(s, { type: "sent", text: t, queued, pastes: listed(pasted) });
   } catch (e) { fail("入力できませんでした", e); }
@@ -425,10 +426,10 @@ async function past(s) {
 }
 /** 記録に出てくる貼ったもの。手元の置き場所に残っているものだけ、番号を返す。dir は相手の機械での置き場所で、ファイル名だけを使う */
 function known(there, dir) {
-  const [, id, type] = there.startsWith(dir + "/") ? /^(\d+)\.(png|jpeg|gif|webp|txt)$/.exec(there.slice(dir.length + 1)) ?? [] : [];
-  const path = `${pasteDir}/${id}.${type}`;
+  const [file, id, plain, name] = there.startsWith(dir + "/") ? PASTE.exec(there.slice(dir.length + 1)) ?? [] : [];
+  const type = plain ?? "file", path = `${pasteDir}/${file}`;
   if (!id || !existsSync(path)) return null;
-  if (!pastes.has(+id)) pastes.set(+id, { path, there, type, text: type === "txt" ? readFileSync(path, "utf8").slice(0, 300) : undefined });
+  if (!pastes.has(+id)) pastes.set(+id, { path, there, type, name, text: type === "txt" ? readFileSync(path, "utf8").slice(0, 300) : undefined });
   return +id;
 }
 
@@ -510,7 +511,7 @@ async function serve(req, res) {
       }
       if (url.pathname === "/api/image") {
         const p = pastes.get(Number(url.searchParams.get("id")));
-        return p && p.type !== "txt" ? res.writeHead(200, { "content-type": "image/" + p.type, "x-content-type-options": "nosniff" }).end(readFileSync(p.path)) : end(404);
+        return p && !KIND[p.type] ? res.writeHead(200, { "content-type": "image/" + p.type, "x-content-type-options": "nosniff" }).end(readFileSync(p.path)) : end(404);
       }
       if (url.pathname === "/api/live") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
@@ -553,7 +554,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/attach") {
       const bytes = await body(req, 20e6);
-      return end(!sessions.has(aimed) ? 409 : await attach(aimed, bytes, url.searchParams.get("kind") === "text") ? 204 : 415);
+      return end(!sessions.has(aimed) ? 409 : await attach(aimed, bytes, url.searchParams.get("kind") === "text", url.searchParams.get("name") ?? "") ? 204 : 415);
     }
     if (url.pathname === "/api/detach") {
       const id = Number(url.searchParams.get("id"));
