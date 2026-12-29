@@ -273,8 +273,8 @@ async function enter(s, text, still = () => true) {
   }
 }
 // 渡す前の言葉（words）は、音も取っておく。息つぎの後の声が来たら、前の音とつなげて全体を聞き直す（前後が分かるほうが正確になるため）。
-// 長くなったら（40 秒）、それまでの文字は決まりにして（fixed）、そこからの音だけをつなげる
-const LONG = 40 * 32000;
+// 長くなったら（20 秒。料金を抑えるため）、それまでの文字は決まりにして（fixed）、そこからの音だけをつなげる
+const LONG = 20 * 32000;
 let sound = [], fixed = "";
 function forgetWords() { words = fixed = ""; sound = []; to = null; }
 /** 続きの声を聞き取る。声が無ければ ""。alone はその声だけの言葉、all は渡す前の言葉の全体 */
