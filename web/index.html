@@ -50,6 +50,7 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 @media(prefers-reduced-motion:reduce){#orb i{animation:none!important;transform:none}}
 #who{display:flex;gap:.4rem;overflow-x:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}#who[hidden]{display:none}
 #who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}.group{display:flex;align-items:center;gap:.4rem;flex:none}.group+.group{margin-left:.5rem;padding-left:.9rem;border-left:1px solid var(--line)}
+.host{display:flex;align-items:center;gap:.5rem;flex:none;margin-left:.5rem;padding:.2rem .6rem;border-radius:.8rem;background:color-mix(in srgb,var(--line) 45%,transparent)}.host>b{font-size:.8rem}.host.down{opacity:.7}.host small{margin:0}
 .group i{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:.45rem;font:700 .7rem/1 system-ui,sans-serif;color:#fff;background:#6b7065}.group i[data-tool=Herdr]{background:#2f6fb0}.group i[data-tool="Herdr Core"]{background:#7a52b3}.group i[data-tool=Rex]{background:#b2541a}.group i[data-tool=tmux]{background:#2f7d4a}
 .group i.pic{position:relative;background:none}.pic img{width:100%;height:100%;border-radius:.4rem;object-fit:contain}.pic b{position:absolute;right:-.3rem;bottom:-.3rem;display:grid;place-items:center;width:.95rem;height:.95rem;border-radius:50%;background:#7a52b3;font-size:.6rem;outline:2px solid var(--card)}
 #who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
@@ -247,26 +248,33 @@ function mark(i, tool) {
 const missing = new Set();
 /** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
 let client, choosing = false; // 今、会話を出している相手
-function who(items) {
+function who(items, hosts = []) {
   choosing = !items.some((x) => x.current);
-  $("who").hidden = items.length === 1 && !choosing;
-  if (!items.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
+  $("who").hidden = items.length === 1 && !choosing && !hosts.length;
+  if (!items.length && !hosts.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
-  $("who").replaceChildren(...Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
+  const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
     b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
     b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
-  })); return g; }));
+  })); return g; });
+  // 別の機械は、名前を付けて後ろに並べる
+  $("who").replaceChildren(...byTool(items.filter((x) => !x.host)), ...hosts.map((h) => {
+    const box = make("span", "host" + (h.up ? "" : " down")), name = make("b"); name.textContent = h.name; box.append(name); box.setAttribute("role", "group"); box.setAttribute("aria-label", h.name);
+    const mine = items.filter((x) => x.host === h.name);
+    if (mine.length) box.append(...byTool(mine)); else { const t = make("small"); t.textContent = h.up ? "claude なし" : "つながっていません"; box.title = h.why; box.append(t); }
+    return box;
+  }));
   busy = items.find((x) => x.current)?.working ?? false;
   if (document.body.dataset.state !== "hear") rest();
 }
 /** 話し始める前も、一覧を見て相手を選べるようにする。話している間は、サーバーから届く */
 async function peek() {
   if (on || document.hidden) return;
-  const items = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!items || on) return;
-  who(items);
+  const all = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!all || on) return;
+  const { items, hosts } = all; who(items, hosts);
   const now = items.find((x) => x.current); if (!now) return;
   const fresh = said && (said.client !== now.client || said.n !== now.said); said = { client: now.client, n: now.said };
   if (!fresh) return;
@@ -285,9 +293,9 @@ function clear() {
   unsketch(); spans.clear(); hush(); cutoff = reply = shown = null; $("list").replaceChildren(); far();
 }
 const got = {
-  list: (m) => who(m.items),
+  list: (m) => who(m.items, m.hosts),
   switch: (m) => { clear(); client = m.client; lay(m.items); rest(); },
-  gone: () => { unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", "この Claude Code は終わりました"); },
+  gone: (m) => { unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
   ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },

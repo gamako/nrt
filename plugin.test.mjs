@@ -1,12 +1,9 @@
 // 普段どおり起動した claude を、本物の plugin/hook.sh でつなぐ。端末の道具だけ偽物にする
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { Ordered } from "./sessions.mjs";
-import { setup, sleep, until } from "./testkit.mjs";
-const HOOK = fileURLToPath(new URL("plugin/hook.sh", import.meta.url));
+import { natural, setup, sleep, until } from "./testkit.mjs";
 
 test("返事の切れ端を順に並べ直し、欠けた分は待ちすぎない", async () => {
   const out = [], o = new Ordered((x) => out.push(x), 20);
@@ -15,18 +12,8 @@ test("返事の切れ端を順に並べ直し、欠けた分は待ちすぎな�
 });
 
 test("普段どおり起動した claude に、後からつなぐ", async (t) => {
-  const { dir, port, key, kids, typed, start, base, browser, post, up, got, connect, last, item, say, pick } = await setup(t);
-  // 偽の claude。「tmux」という名前の親の下で動き、頼まれたフックを本物と同じく子として実行する
-  symlinkSync(process.execPath, dir + "/tmux"); mkdirSync(dir + "/w");
-  writeFileSync(dir + "/claude.mjs", `import { spawn } from "node:child_process"; import { createInterface } from "node:readline";
-    console.log(JSON.stringify({ pid: process.pid }));
-    createInterface({ input: process.stdin }).on("line", (l) => { const { id, args, h } = JSON.parse(l), p = spawn(${JSON.stringify(HOOK)}, args, { cwd: "${dir}/w" }); let out = ""; p.stdout.on("data", (c) => { out += c; }); p.on("close", (code) => console.log(JSON.stringify({ id, code, out }))); p.stdin.end(JSON.stringify(h)); });`);
-  const env = { PATH: dir + "/bin:" + process.env.PATH, HOME: dir, TMUX_PANE: "%7", SECRET_TOKEN: "x" };
-  const parent = spawn(dir + "/tmux", ["-e", `require("child_process").spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(dir + "/claude.mjs")}], { stdio: "inherit" })`], { env, stdio: ["pipe", "pipe", "inherit"] }); kids.push(parent);
-  const lines = []; let rest = ""; parent.stdout.on("data", (c) => { const p = (rest + c).split("\n"); rest = p.pop(); lines.push(...p.map((x) => JSON.parse(x))); });
-  const { pid } = await until("偽の claude", () => lines[0]), me = "p" + pid; let n = 0;
-  t.after(() => { try { process.kill(pid); } catch { /* もう終わっている */ } });
-  const fire = async (h, ...args) => { const id = ++n; parent.stdin.write(JSON.stringify({ id, args, h: { session_id: "s1", transcript_path: dir + "/t.jsonl", ...h } }) + "\n"); const r = await until("フックの終わり", () => lines.find((x) => x.id === id)); assert.equal(r.code, 0); return r.out && JSON.parse(r.out); };
+  const { dir, port, key, typed, start, base, browser, post, up, got, connect, last, item, say, pick } = await setup(t);
+  const { pid, fire } = await natural(t, dir, dir, "%7"), me = "p" + pid;
   const context = (r) => r && r.hookSpecificOutput?.additionalContext;
 
   const plain = dir + "/.local/state/nrt/plain";

@@ -5,7 +5,7 @@ dir=$HOME/.local/state/nrt/plain
 # 普段の claude を待たせないように、全体の時間も短く切る（$1 は秒数）。利用者の curl の設定は使わない
 tell() { curl -q -sf -m "$1" --connect-timeout 1 --noproxy '*' -K "$dir/server" -H "x-nrt-pid: $PPID" --data-binary @- 2>/dev/null; }
 if [ "${1:-}" = register ]; then
-    # 後からサーバーが起動しても見つけられるように、自分の居場所を残す。親が claude なので、その番号を名前にする
+    # 後からサーバーが起動しても見つけられるように、自分の居場所を残す。親が claude なので、その番号を名前にする（hooks.json で exec を付けて、間にシェルが残らないようにしている。Linux の dash は残る）
     in=$(cat)
     (
         umask 077; mkdir -p "$dir" && {

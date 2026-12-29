@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -50,4 +50,20 @@ case $1 in load-buffer) cat >"${dir}/buffer";; paste-buffer) printf '%s %s\\n' "
   const say = async (n, between) => { const id = ++u, shown = last("list")?.items.find((x) => x.current)?.client; await post(`/api/start?u=${id}&client=${shown}`); await between?.(); await post("/api/segment?u=" + id, Buffer.alloc(8000, n)); };
   const pick = async (client) => { assert.equal((await post("/api/select?client=" + client)).status, 204); await until("切り替え", () => item(client)?.current); };
   return { dir, port, key, kids, typed, start, claude, base, browser, post, hook, up, got, connect, disconnect: () => stream.abort(), last, item, say, pick };
+}
+
+const HOOK = fileURLToPath(new URL("plugin/hook.sh", import.meta.url));
+/** 普段どおり起動した claude の偽物。「tmux」という名前の親の下で動き、頼まれたフックを本物と同じく子として実行する */
+export async function natural(t, dir, home, pane) {
+  mkdirSync(home + "/w", { recursive: true }); if (!existsSync(home + "/tmux")) symlinkSync(process.execPath, home + "/tmux");
+  writeFileSync(home + "/claude.mjs", `import { spawn } from "node:child_process"; import { createInterface } from "node:readline";
+    console.log(JSON.stringify({ pid: process.pid }));
+    createInterface({ input: process.stdin }).on("line", (l) => { const { id, args, h } = JSON.parse(l), p = spawn(${JSON.stringify(HOOK)}, args, { cwd: "${home}/w" }); let out = ""; p.stdout.on("data", (c) => { out += c; }); p.on("close", (code) => console.log(JSON.stringify({ id, code, out }))); p.stdin.end(JSON.stringify(h)); });`);
+  const env = { PATH: dir + "/bin:" + process.env.PATH, HOME: home, TMUX_PANE: pane, SECRET_TOKEN: "x" };
+  const parent = spawn(home + "/tmux", ["-e", `require("child_process").spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(home + "/claude.mjs")}], { stdio: "inherit" })`], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const lines = []; let rest = "", n = 0; parent.stdout.on("data", (c) => { const p = (rest + c).split("\n"); rest = p.pop(); lines.push(...p.map((x) => JSON.parse(x))); });
+  const { pid } = await until("偽の claude", () => lines[0]);
+  t.after(() => { for (const x of [pid, parent.pid]) try { process.kill(x); } catch { /* もう終わっている */ } });
+  const fire = async (h, ...args) => { const id = ++n; parent.stdin.write(JSON.stringify({ id, args, h: { session_id: "s1", transcript_path: dir + "/t.jsonl", ...h } }) + "\n"); const r = await until("フックの終わり", () => lines.find((x) => x.id === id)); assert.equal(r.code, 0); return r.out && JSON.parse(r.out); };
+  return { pid, fire };
 }

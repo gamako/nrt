@@ -2,9 +2,11 @@
 // 登録ファイルは、nrt claude で起動したものは nrt が（番号.json）、普段どおり起動したものはプラグインのフックが（claude の PID）書く
 import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { history } from "./text.mjs";
 import { bornAt, bornAtSync, choose, open, parents } from "./terminals.mjs";
 
-export class Session {
+export class State {
+  host = null;         // いる機械の名前。この機械なら null
   turn = false;        // Claude が作業中か（フックで知る）
   lastReply = "";      // 直前の返事。言い終わりの判定に使う
   transcript = "";     // 会話の記録の場所
@@ -20,8 +22,11 @@ export class Session {
   missed = false;      // 選ばれているのに画面がつながっていない間に、発言があったか
   unread = false;      // 選んでいない間に返事が終わったか
   briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
+}
+/** この機械で動いている Claude Code */
+export class Session extends State {
   constructor({ client, cwd, pid, born, terminal, env, file, plain = false, transcript = "" }) {
-    Object.assign(this, { client, cwd, pid, file, plain, transcript, env });
+    super(); Object.assign(this, { client, cwd, pid, file, plain, transcript, env });
     // 登録したときと起動時刻が違えば、番号が使い回された別のプロセス
     this.born = bornAtSync(pid); if (!this.born || (born && born !== this.born)) throw new Error("gone");
     const [kind, ...place] = terminal.split(" ");
@@ -29,6 +34,14 @@ export class Session {
       if (this.born !== await bornAt(pid)) throw new Error("相手の Claude Code が終わっています");
     });
   }
+  /** 前の会話。始まったばかりなら、記録はまだ無い */
+  async past() { try { return history(readFileSync(this.transcript, "utf8")); } catch { return []; } }
+}
+/** フックで分かったことを覚える。会話の記録の場所と、作業中か */
+export function note(s, h) {
+  if (h.transcript_path) s.transcript = h.transcript_path;
+  if (h.hook_event_name === "UserPromptSubmit") s.turn = true;
+  if (["Stop", "StopFailure", "Interrupt"].includes(h.hook_event_name)) s.turn = false;
 }
 
 /** 届いた順が入れ替わることのある、返事の切れ端を並べ直す。欠けた分は少し待って、来なければあきらめる */
@@ -76,7 +89,7 @@ export class Sessions {
         const s = new Session(found); this.list.set(s.client, s); added.push(s);
       } catch (e) { if (e.message === "gone") rmSync(file, { force: true }); }
     }
-    for (const s of this.list.values()) if (!this.alive(s.pid)) {
+    for (const s of this.list.values()) if (!s.host && !this.alive(s.pid)) {
       this.list.delete(s.client); removed.push(s);
       rmSync(s.file, { force: true }); if (!s.plain) rmSync(`${dirname(this.dir)}/input-${s.client}.sock`, { force: true }); // wrap.mjs が消せずに終わったとき
     }
@@ -86,12 +99,12 @@ export class Sessions {
   has(s) { return this.list.get(s?.client) === s && s != null; }
   /** 許可の確認の番号から、どの相手のものかを探す */
   asking(id) { return [...this.list.values()].find((s) => s.pending?.id === id || s.held.has(id)) ?? null; }
-  /** 画面の一覧。端末の道具ごとにまとめる。名前はフォルダー名で、同じ名前があれば親のフォルダーも付ける */
+  /** 画面の一覧。機械と、端末の道具ごとにまとめる。名前はフォルダー名で、同じ名前があれば親のフォルダーも付ける */
   view(current) {
-    const all = [...this.list.values()], same = (s) => all.filter((x) => basename(x.cwd) === basename(s.cwd)).length > 1;
+    const all = [...this.list.values()], same = (s) => all.filter((x) => x.host === s.host && basename(x.cwd) === basename(s.cwd)).length > 1;
     const tool = (s) => ({ herdr: "Herdr", "herdr-core": "Herdr Core", rex: "Rex", tmux: "tmux", wrap: "直接" })[s.terminal.kind];
-    return all.sort((a, b) => tool(a).localeCompare(tool(b))).map((s) => ({
-      client: s.client, tool: tool(s), name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd, title: `${s.cwd}（${s.terminal.name}）`,
+    return all.sort((a, b) => (a.host ?? "").localeCompare(b.host ?? "") || tool(a).localeCompare(tool(b))).map((s) => ({
+      client: s.client, host: s.host, tool: tool(s), name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd, title: `${s.host ? s.host + ": " : ""}${s.cwd}（${s.terminal.name}）`,
       current: s === current, ask: !!s.pending || s.held.size > 0, unread: s.unread, working: s.turn, said: s.said,
     }));
   }

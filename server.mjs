@@ -7,8 +7,9 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, rea
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Reader, answer, history, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
-import { Ordered, Sessions } from "./sessions.mjs";
+import { Reader, answer, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { Ordered, Sessions, note } from "./sessions.mjs";
+import { Hosts } from "./remote.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.NRT_PORT || 8790), stateDir = process.env.NRT_STATE || homedir() + "/.local/state/nrt";
@@ -90,16 +91,25 @@ const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `$
 const plainDir = homedir() + "/.local/state/nrt/plain"; // プラグインのフックは NRT_STATE を知らないので、場所を決めておく
 const sessions = new Sessions(stateDir + "/sessions", plainDir), currentFile = stateDir + "/current";
 let current = null;
-const tellTo = (s, m) => { if (s === current) tell(m); }; // 選んでいない相手の分は、画面に出さない
-const tellList = () => tell({ type: "list", items: sessions.view(current) });
+let settled = true, settling = 0; // 選んだ相手の会話を読んでいる間は、その相手の分をまだ出さない（読み終わったら、まとめて出す）
+const tellTo = (s, m) => { if (s === current && settled) tell(m); }; // 選んでいない相手の分は、画面に出さない
+const listing = () => ({ items: sessions.view(current), hosts: hosts.view() });
+const tellList = () => tell({ type: "list", ...listing() });
+/** 選んでいる相手の会話を読んでから、画面に出す */
+async function settle(message, read = true) {
+  const s = current, mine = ++settling; settled = false;
+  const items = s && read ? await past(s) : undefined;
+  if (mine !== settling) return; // 読んでいる間に、相手か画面が替わった
+  settled = true; tell({ ...message, items }); tellCurrent();
+}
+let lost = null; // 選んでいたのに、機械との接続が切れた相手。つなぎ直したら選び直す
 function select(s) {
   if (s === current) return;
   release(current);
-  current = s; s.unread = s.missed = false;
-  try { writeFileSync(currentFile, s.client, { mode: 0o600 }); } catch (e) { log("current", e.message); }
+  current = s; s.unread = s.missed = false; lost = null;
+  try { writeFileSync(currentFile, s.client + (s.host ? "\n" + s.born : ""), { mode: 0o600 }); } catch (e) { log("current", e.message); }
   epoch++; queue = []; making = null; // 前の相手の読み残しは捨てる
-  tell({ type: "switch", client: s.client, items: past(s) });
-  tellCurrent();
+  settle({ type: "switch", client: s.client });
 }
 /** 普段どおり起動したものの許可の確認は、画面で選んでいる間だけ受ける。離れたら、端末の確認画面に任せる */
 const release = (s) => { if (s?.plain) s.pending?.done("closed"); };
@@ -113,16 +123,31 @@ function tellCurrent() {
 }
 /** 増えた・終わった Claude を一覧に反映する */
 function rescan() {
+  hosts.sync();
   const { added, removed } = sessions.scan();
+  changed(added, removed);
+}
+/** cut: 終わったのではなく、機械との接続が切れた */
+function changed(added, removed, cut = false) {
   if (!added.length && !removed.length) return;
-  for (const s of removed) { s.pending?.done("closed"); log("end", s.cwd); }
+  for (const s of removed) { s.pending?.done("closed"); log("end", s.client, s.cwd); }
   // 話していた相手が終わっても、ほかの相手には切り替えない（言葉が別のところに届くため）
-  if (current && !sessions.has(current)) { current = null; epoch++; queue = []; making = null; tell({ type: "gone" }); tellPastes(); }
-  for (const s of added) log("start", s.cwd, s.terminal.name);
+  if (current && !sessions.has(current)) {
+    if (cut) lost = { client: current.client, born: current.born };
+    current = null; settled = true; settling++; epoch++; queue = []; making = null; tell({ type: "gone", cut }); tellPastes();
+  }
+  for (const s of added) log("start", s.client, s.cwd, s.terminal.name);
+  const back = lost && !current && added.find((s) => s.client === lost.client && s.born === lost.born); if (back) select(back);
   // ほかに誰もいないところで始まったものは、選ぶまでもない
   if (!current && added.length === 1 && !added[0].plain && sessions.list.size === 1) select(added[0]);
   tellList();
 }
+const hosts = new Hosts({
+  added: (s) => { sessions.list.set(s.client, s); changed([s], []); },
+  removed: (list, cut) => { for (const s of list) sessions.list.delete(s.client); changed([], list, cut); },
+  hook: (h, client, onClose) => hook(h, client, onClose),
+  state: () => tellList(), log,
+});
 setInterval(rescan, 2000);
 
 // ---- 読み上げ
@@ -140,7 +165,7 @@ const show = (...items) => {
 };
 /** 文字はすぐ画面に出し、声は後から同じ番号で送る。{ show } は画面にだけ出す。選んでいない相手の分は出さない */
 const say = (s, ...items) => {
-  if (!device || s !== current) return;
+  if (!device || s !== current || !settled) return;
   for (let x of items) {
     if (quiet && typeof x === "string") x = { show: x, code: false, main: true };
     seen(s, x.show ?? x);
@@ -182,12 +207,14 @@ const pastes = new Map(); let pasteId = Date.now(); // 番号 → 場所と種�
 try { for (const f of readdirSync(pasteDir)) if (/^\d+\.(png|jpeg|gif|webp|txt)$/.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
 const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text }));
 const tellPastes = () => tell({ type: "pastes", items: listed(current?.attached ?? []) });
-function attach(s, bytes, isText) {
+async function attach(s, bytes, isText) {
   const type = isText ? bytes.length && "txt" : imageType(bytes);
   if (!type) return false;
-  const path = `${pasteDir}/${++pasteId}.${type}`;
+  const id = ++pasteId, path = `${pasteDir}/${id}.${type}`;
   writeFileSync(path, bytes, { mode: 0o600 });
-  pastes.set(pasteId, { path, type, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); s.attached.push(pasteId); tellPastes();
+  // 別の機械の相手には、そこにも置く。画面に出すのは、いつも手元のもの
+  const there = s.host ? await s.paste(`${id}.${type}`, bytes) : path;
+  pastes.set(id, { path, there, type, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); s.attached.push(id); tellPastes();
   return true;
 }
 
@@ -216,7 +243,7 @@ async function submit(s, text, spoken) {
     const queued = await terminal.working();
     const pasted = s.attached; s.attached = [];
     let ok = false;
-    try { ok = await enter(s, [voiceTag(spoken, s.screen, quiet), t, ...pasted.map((id) => `[${pastes.get(id).type === "txt" ? "文章" : "画像"} ${pastes.get(id).path}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
+    try { ok = await enter(s, [voiceTag(spoken, s.screen, quiet), t, ...pasted.map((id) => `[${pastes.get(id).type === "txt" ? "文章" : "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
     finally { if (!ok) s.attached = [...pasted, ...s.attached]; if (pasted.length) tellPastes(); }
     if (ok) tellTo(s, { type: "sent", text: t, queued, pastes: listed(pasted) });
   } catch (e) { fail("入力できませんでした", e); }
@@ -321,31 +348,30 @@ function forget(s) {
   s.held.clear(); tellList();
 }
 /** 普段どおり起動したものに、声で話すときの説明書を渡す。最初の声のときと、会話が要約された後に渡す */
-function brief(s, h, res) {
+function brief(s, h) {
   const voice = h.hook_event_name === "UserPromptSubmit" ? /^\[(声|画面)[ \]]/.test(h.prompt ?? "") && s.briefed !== h.session_id : h.source === "compact" && s.briefed === h.session_id;
-  if (!voice) return res.writeHead(200).end();
+  if (!voice) return;
   s.briefed = h.session_id;
   const additionalContext = readFileSync(here + "voice-prompt.md", "utf8").trim() + "\n- 質問は文章で書く。AskUserQuestion は、声の画面に出ないので使わない。";
-  res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ hookSpecificOutput: { hookEventName: h.hook_event_name, additionalContext } }));
+  return { hookSpecificOutput: { hookEventName: h.hook_event_name, additionalContext } };
 }
-async function hook(h, client, res) {
-  const nothing = () => res.writeHead(200).end();
+/** フックへの返事（JSON にするもの）を返す。無ければ undefined。onClose は、相手が待つのをやめたときに呼ばれる関数を受け取る */
+async function hook(h, client, onClose) {
   if (!sessions.get(client)) rescan();
   const s = sessions.get(client);
-  if (!s) return nothing();
-  if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
-  if (h.transcript_path) s.transcript = h.transcript_path;
+  if (!s) return;
+  if (h.agent_id) return; // サブエージェントの分は扱わない
+  note(s, h);
   if (h.hook_event_name === "UserPromptSubmit" || h.hook_event_name === "Stop" || (h.hook_event_name === "MessageDisplay" && h.final)) { s.said++; if (!device) s.missed = true; }
   if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
   if (s.plain && ["SessionStart", "UserPromptSubmit"].includes(h.hook_event_name)) {
-    if (h.hook_event_name === "UserPromptSubmit") { s.turn = true; tellList(); }
-    return brief(s, h, res);
+    if (h.hook_event_name === "UserPromptSubmit") tellList();
+    return brief(s, h);
   }
-  if (h.hook_event_name === "SessionStart") return res.writeHead(200, { "content-type": "application/json" }).end(["startup", "resume"].includes(h.source) ? JSON.stringify({ systemMessage: "nrt の画面: " + pageUrl() }) : "");
-  if (h.hook_event_name === "UserPromptSubmit") { s.turn = true; tellList(); return nothing(); }
-  if (["Stop", "StopFailure", "Interrupt"].includes(h.hook_event_name)) { s.turn = false; s.live = []; s.unread = s !== current; tellList(); }
+  if (h.hook_event_name === "SessionStart") return ["startup", "resume"].includes(h.source) ? { systemMessage: "nrt の画面: " + pageUrl() } : undefined;
+  if (h.hook_event_name === "UserPromptSubmit") return tellList();
+  if (["Stop", "StopFailure", "Interrupt"].includes(h.hook_event_name)) { s.live = []; s.unread = s !== current; tellList(); }
   if (h.hook_event_name === "MessageDisplay") {
-    nothing();
     if (!s.readers.has(h.message_id)) { // 発言ごとに吹き出しを分ける
       const reader = new Reader(); s.live = []; tellTo(s, { type: "message" });
       s.readers.set(h.message_id, new Ordered((x) => {
@@ -357,26 +383,26 @@ async function hook(h, client, res) {
     s.readers.get(h.message_id).push(h.index, h);
     return;
   }
-  if (h.hook_event_name === "Stop") { s.pending?.done("closed"); s.lastReply = h.last_assistant_message ?? ""; tellTo(s, { type: "done" }); return nothing(); }
+  if (h.hook_event_name === "Stop") { s.pending?.done("closed"); s.lastReply = h.last_assistant_message ?? ""; tellTo(s, { type: "done" }); return; }
   if (h.hook_event_name === "Notification") {
     if (h.notification_type === "permission_prompt" && !s.pending) say(s, "端末で確認待ちです。");
-    return nothing();
+    return;
   }
-  if (h.hook_event_name !== "PermissionRequest") return nothing();
-  const reply = (decision) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } }));
+  if (h.hook_event_name !== "PermissionRequest") return;
+  const reply = (decision) => ({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
   const { text, key } = operation(h.tool_name, h.tool_input, h.cwd);
   const until = s.approved.get(key);
   s.approved.delete(key);
   log("permission", h.permission_mode, h.tool_name, until > Date.now() ? "approved" : "ask");
   if (until > Date.now()) return reply({ behavior: "allow" });
-  if (s.plain && h.tool_name === "Read" && dirname(h.tool_input?.file_path ?? "") === pasteDir) return reply({ behavior: "allow" }); // 画面に貼ったもの
-  if (!device || s.pending || (s.plain && s !== current)) return nothing(); // 端末の確認画面に任せる
+  if (s.plain && h.tool_name === "Read" && dirname(h.tool_input?.file_path ?? "") === (s.host ? s.pasteDir : pasteDir)) return reply({ behavior: "allow" }); // 画面に貼ったもの
+  if (!device || s.pending || (s.plain && s !== current)) return; // 端末の確認画面に任せる
   const a = { id: ++askId, tool: h.tool_name, text, key };
   const got = await new Promise((ok) => {
     s.pending = { ...a, done: ok };
     card(s, a, false); tellList();
     say(s, "許可の確認です。画面を見てください。");
-    res.on("close", () => ok("closed"));
+    onClose(() => ok("closed"));
     watchTerminal(s, ok);
     setTimeout(() => ok("hold"), 60000);
   });
@@ -385,20 +411,21 @@ async function hook(h, client, res) {
   if (got === "hold") { s.held.set(a.id, a); card(s, a, true); tellList(); return reply({ behavior: "deny", message: HOLD }); }
   tellList();
   tellTo(s, { type: "answered", id: a.id, text: { allow: "（許可）", deny: "（許可しない）", closed: "（端末で答えた）" }[got], busy: true });
-  if (got === "closed") return res.writableEnded || res.destroyed ? undefined : nothing(); // 端末で答えても、フックは返事を待っている
-  reply(got === "allow" ? { behavior: "allow" } : { behavior: "deny", message: "利用者が断った" });
+  if (got === "closed") return; // 端末で答えても、フックは返事を待っている
+  return reply(got === "allow" ? { behavior: "allow" } : { behavior: "deny", message: "利用者が断った" });
 }
 
 // ---- 前の会話。Claude Code の記録から読む
-function past(s) {
-  let text; try { text = readFileSync(s.transcript, "utf8"); } catch { return []; } // 始まったばかりで、まだ無い
-  return history(text).map(({ files, ...x }) => (files ? { ...x, pastes: listed(files.map(known).filter(Boolean)) } : x));
+async function past(s) {
+  let items; try { items = await s.past(); } catch (e) { log("past", e.message); items = [{ note: "前の会話を読めませんでした" }]; }
+  return items.map(({ files, ...x }) => (files ? { ...x, pastes: listed(files.map((f) => known(f, s.host ? s.pasteDir : pasteDir)).filter(Boolean)) } : x));
 }
-/** 記録に出てくる貼ったもの。置き場所の中に残っているものだけ、番号を返す */
-function known(path) {
-  const [, id, type] = path.startsWith(pasteDir + "/") ? /^(\d+)\.(png|jpeg|gif|webp|txt)$/.exec(path.slice(pasteDir.length + 1)) ?? [] : [];
+/** 記録に出てくる貼ったもの。手元の置き場所に残っているものだけ、番号を返す。dir は相手の機械での置き場所で、ファイル名だけを使う */
+function known(there, dir) {
+  const [, id, type] = there.startsWith(dir + "/") ? /^(\d+)\.(png|jpeg|gif|webp|txt)$/.exec(there.slice(dir.length + 1)) ?? [] : [];
+  const path = `${pasteDir}/${id}.${type}`;
   if (!id || !existsSync(path)) return null;
-  if (!pastes.has(+id)) pastes.set(+id, { path, type, text: type === "txt" ? readFileSync(path, "utf8").slice(0, 300) : undefined });
+  if (!pastes.has(+id)) pastes.set(+id, { path, there, type, text: type === "txt" ? readFileSync(path, "utf8").slice(0, 300) : undefined });
   return +id;
 }
 
@@ -442,6 +469,7 @@ const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => 
 const socketFile = stateDir + "/server.sock", serverFile = plainDir + "/server", pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${webKey}"\n`;
 let mine = null; // 自分が作ったソケット。同じ場所に別のサーバーが作り直していたら、消さない
 function quit() {
+  hosts.close();
   try { if (statSync(socketFile).ino === mine) rmSync(socketFile); } catch { /* もう無い */ }
   try { if (readFileSync(serverFile, "utf8") === pointer) rmSync(serverFile); } catch { /* もう無い */ }
   process.exit(0);
@@ -462,13 +490,16 @@ async function serve(req, res) {
       return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
       if (url.pathname === "/api/ping") return res.writeHead(200).end(`nrt ${process.env.NRT_VERSION ?? ""} ${port}`);
-      if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("")); }
+      if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("") + hosts.view().map((x) => `${x.name}: ${x.up ? "つながっています" : "つながっていません" + (x.why ? "（" + x.why + "）" : "")}\n`).join("")); }
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
       if (url.pathname === "/icon/rex") { const b = await rexImage(); return b ? res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" }).end(b) : end(404); }
       if (url.pathname === "/api/voices") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ voicevox: await hasVoicevox() }));
-      if (url.pathname === "/api/list") { rescan(); return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(sessions.view(current))); }
-      if (url.pathname === "/api/history") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(((s) => JSON.stringify({ client: s?.client ?? null, items: s ? past(s) : [] }))(sessions.get(url.searchParams.get("client")) ?? current));
+      if (url.pathname === "/api/list") { rescan(); return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(listing())); }
+      if (url.pathname === "/api/history") {
+        const s = sessions.get(url.searchParams.get("client")) ?? current, items = s ? await past(s) : [];
+        return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ client: s?.client ?? null, items }));
+      }
       if (url.pathname === "/api/spend") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(spend()));
       if (url.pathname === "/api/audio") {
         const b = audios.get(Number(url.searchParams.get("id")));
@@ -484,16 +515,19 @@ async function serve(req, res) {
         uttering.clear();
         device = res; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
-        tell({ type: "ready", client: current?.client ?? null, items: current?.missed ? past(current) : undefined });
+        settle({ type: "ready", client: current?.client ?? null }, current?.missed);
         if (current) current.missed = false;
-        tellCurrent();
         res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; words = ""; to = null; log("device off"); } });
         return;
       }
       return end(404);
     }
     if (req.method !== "POST" || !req.headers["x-nrt"]) return end(403);
-    if (url.pathname === "/hook") return await hook(JSON.parse(await body(req, 32e6)), req.headers["x-nrt-client"] ?? "p" + req.headers["x-nrt-pid"], res);
+    if (url.pathname === "/hook") {
+      const h = JSON.parse(await body(req, 32e6)), client = req.headers["x-nrt-client"] ?? "p" + req.headers["x-nrt-pid"];
+      const r = client.includes(":") ? undefined : await hook(h, client, (f) => res.on("close", f)); // 「:」が付くのは、別の機械の相手
+      return r ? res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r)) : res.writeHead(200).end();
+    }
     if (url.pathname === "/api/stop") { res.on("finish", quit); return end(204); }
     if (url.pathname === "/api/select") {
       const s = sessions.get(url.searchParams.get("client"));
@@ -516,7 +550,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/attach") {
       const bytes = await body(req, 20e6);
-      return end(!sessions.has(aimed) ? 409 : attach(aimed, bytes, url.searchParams.get("kind") === "text") ? 204 : 415);
+      return end(!sessions.has(aimed) ? 409 : await attach(aimed, bytes, url.searchParams.get("kind") === "text") ? 204 : 415);
     }
     if (url.pathname === "/api/detach") {
       const id = Number(url.searchParams.get("id"));
@@ -570,6 +604,7 @@ function ready() {
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });
   writeFileSync(serverFile, pointer, { mode: 0o600 });
   rescan();
-  let last = ""; try { last = readFileSync(currentFile, "utf8"); } catch { /* まだ選んでいない */ }
+  let last = "", born; try { [last, born] = readFileSync(currentFile, "utf8").split("\n"); } catch { /* まだ選んでいない */ }
+  if (born) lost = { client: last, born }; // 別の機械の相手は、つながってから選ぶ
   if (sessions.get(last)) select(sessions.get(last)); // サーバーだけを起動し直したとき
 }
