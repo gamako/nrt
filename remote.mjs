@@ -21,7 +21,7 @@ const UNSURE = "機械との接続が切れました。届いたか分かりま�
 // 向こうから届くものは信用しない。形の違うものは捨てる（手元のサーバーごと落ちないように）
 const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const text = (x) => (typeof x === "string" ? x : "");
-const TEXTS = ["hook_event_name", "session_id", "transcript_path", "agent_id", "message_id", "delta", "last_assistant_message", "prompt", "source", "notification_type", "tool_name", "cwd", "permission_mode"];
+const TEXTS = ["hook_event_name", "session_id", "transcript_path", "agent_id", "message_id", "delta", "last_assistant_message", "prompt", "source", "notification_type", "tool_name", "cwd", "permission_mode", "line"];
 function cleanHook(h) {
   const out = { final: h.final === true, tool_input: isObject(h.tool_input) ? h.tool_input : {} };
   for (const k of TEXTS) if (typeof h[k] === "string") out[k] = h[k];

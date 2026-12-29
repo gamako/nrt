@@ -10,14 +10,16 @@ usage='使い方:
   nrt stop       サーバーを止める
   nrt remote add 名前 接続先   別の機械を登録する（接続先は ssh に渡す名前）。list で一覧、remove 名前 で外す
   nrt url        画面の URL を出す
+  nrt line       ステータスラインの文字を受け取って、そのまま出し、画面にも送る（使い方は README）
   nrt key        Vercel AI Gateway の API キーを登録する
   nrt claude …   声で話す設定で claude を起動する（Herdr・Rex・tmux の外で使うとき）。引数は claude に渡す'
-case ${1:-} in ""|install|uninstall|status|stop|url|key|claude|remote|relay) ;; -h|--help|help) echo "$usage"; exit ;; *) echo "$usage" >&2; exit 1 ;; esac
+case ${1:-} in ""|install|uninstall|status|stop|url|key|claude|remote|relay|line) ;; -h|--help|help) echo "$usage"; exit ;; *) echo "$usage" >&2; exit 1 ;; esac
 case ${1:-} in
     install)
         claude plugin marketplace add "$here"; claude plugin install nrt@nrt
         echo "入れました。すでに動いている claude では /reload-plugins と打ち、その後に何か 1 つ話しかけると、一覧に出ます"; exit ;;
     remote) shift; exec node "$here/remote.mjs" "$@" ;;
+    line) exec sh "$here/line.sh" ;;
     relay) exec node "$here/relay.mjs" ;; # 別の機械の側で、手元の nrt が ssh から起動する
     uninstall) claude plugin uninstall nrt@nrt; claude plugin marketplace remove nrt; exit ;;
 esac

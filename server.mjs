@@ -118,7 +118,7 @@ function select(s) {
 const release = (s) => { if (s?.plain) s.pending?.done("closed"); };
 /** 選んでいる相手の、会話の記録にまだ無い分を画面に送る */
 function tellCurrent() {
-  tellList(); tellSpend(); tellPastes();
+  tellList(); tellSpend(); tellPastes(); tellLine();
   if (!current) return;
   if (current.live.length) { tell({ type: "message" }); show(...current.live); }
   for (const a of current.held.values()) card(current, a, true);
@@ -137,7 +137,7 @@ function changed(added, removed, cut = false) {
   // 話していた相手が終わっても、ほかの相手には切り替えない（言葉が別のところに届くため）
   if (current && !sessions.has(current)) {
     if (cut) lost = { client: current.client, born: current.born };
-    current = null; settled = true; settling++; epoch++; queue = []; making = null; tell({ type: "gone", cut }); tellPastes();
+    current = null; settled = true; settling++; epoch++; queue = []; making = null; tell({ type: "gone", cut }); tellPastes(); tellLine();
   }
   for (const s of added) log("start", s.client, s.cwd, s.terminal.name);
   const back = lost && !current && added.find((s) => s.client === lost.client && s.born === lost.born); if (back) select(back);
@@ -216,6 +216,7 @@ const pastes = new Map(); let pasteId = Date.now(); // 番号 → 場所と種�
 try { for (const f of readdirSync(pasteDir)) if (PASTE.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
 const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text, name: pastes.get(id).name }));
 const KIND = { txt: "文章", file: "ファイル" }; // ほかは画像
+const tellLine = () => tell({ type: "line", text: current?.line ?? "" }); // ステータスライン（nrt line が送る）
 const tellPastes = () => tell({ type: "pastes", items: listed(current?.attached ?? []) });
 async function attach(s, bytes, isText, name) {
   if (!bytes.length) return false;
@@ -404,6 +405,7 @@ async function hook(h, client, onClose) {
   const s = sessions.get(client);
   if (!s) return;
   if (h.agent_id) return; // サブエージェントの分は扱わない
+  if (h.hook_event_name === "StatusLine") { s.line = String(h.line ?? "").trimEnd().slice(0, 1000); if (s === current) tellLine(); return; }
   note(s, h);
   if (h.hook_event_name === "UserPromptSubmit" || h.hook_event_name === "Stop" || (h.hook_event_name === "MessageDisplay" && h.final)) { s.said++; if (!device) s.missed = true; }
   if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }

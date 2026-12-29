@@ -38,6 +38,9 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   await until("作業中", () => item(me).working);
   await fire({ hook_event_name: "MessageDisplay", message_id: "m", index: 0, delta: "向こうの返事です。\n", final: true }); await until("返事", () => got.some((m) => m.type === "text" && m.text === "向こうの返事です。"));
 
+  assert.equal(await fire({}, "sh", `echo "向こうの行" | ${nrt} line`), "向こうの行\n"); await until("向こうのステータスライン", () => last("line")?.text === "向こうの行");
+  await pick("aa"); await until("相手を替えると消える", () => last("line").text === ""); await pick(me); await until("戻すと出る", () => last("line").text === "向こうの行");
+
   const ls = { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" }, cwd: far + "/w" };
   const asked = fire(ls, "wait"), ask = await until("確認の欄", () => last("ask")); await post(`/api/answer?id=${ask.id}&allow=1`);
   assert.equal((await asked).hookSpecificOutput.decision.behavior, "allow");

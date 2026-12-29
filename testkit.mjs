@@ -58,12 +58,12 @@ export async function natural(t, dir, home, pane) {
   mkdirSync(home + "/w", { recursive: true }); if (!existsSync(home + "/tmux")) symlinkSync(process.execPath, home + "/tmux");
   writeFileSync(home + "/claude.mjs", `import { spawn } from "node:child_process"; import { createInterface } from "node:readline";
     console.log(JSON.stringify({ pid: process.pid }));
-    createInterface({ input: process.stdin }).on("line", (l) => { const { id, args, h } = JSON.parse(l), p = spawn(${JSON.stringify(HOOK)}, args, { cwd: "${home}/w" }); let out = ""; p.stdout.on("data", (c) => { out += c; }); p.on("close", (code) => console.log(JSON.stringify({ id, code, out }))); p.stdin.end(JSON.stringify(h)); });`);
+    createInterface({ input: process.stdin }).on("line", (l) => { const { id, args, h } = JSON.parse(l), p = spawn(...(args[0] === "sh" ? ["/bin/sh", ["-c", args[1]]] : [${JSON.stringify(HOOK)}, args]), { cwd: "${home}/w" }); let out = ""; p.stdout.on("data", (c) => { out += c; }); p.on("close", (code) => console.log(JSON.stringify({ id, code, out }))); p.stdin.end(JSON.stringify(h)); });`);
   const env = { PATH: dir + "/bin:" + process.env.PATH, HOME: home, TMUX_PANE: pane, SECRET_TOKEN: "x" };
   const parent = spawn(home + "/tmux", ["-e", `require("child_process").spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(home + "/claude.mjs")}], { stdio: "inherit" })`], { env, stdio: ["pipe", "pipe", "inherit"] });
   const lines = []; let rest = "", n = 0; parent.stdout.on("data", (c) => { const p = (rest + c).split("\n"); rest = p.pop(); lines.push(...p.map((x) => JSON.parse(x))); });
   const { pid } = await until("偽の claude", () => lines[0]);
   t.after(() => { for (const x of [pid, parent.pid]) try { process.kill(x); } catch { /* もう終わっている */ } });
-  const fire = async (h, ...args) => { const id = ++n; parent.stdin.write(JSON.stringify({ id, args, h: { session_id: "s1", transcript_path: dir + "/t.jsonl", ...h } }) + "\n"); const r = await until("フックの終わり", () => lines.find((x) => x.id === id)); assert.equal(r.code, 0); return r.out && JSON.parse(r.out); };
+  const fire = async (h, ...args) => { const id = ++n; parent.stdin.write(JSON.stringify({ id, args, h: { session_id: "s1", transcript_path: dir + "/t.jsonl", ...h } }) + "\n"); const r = await until("フックの終わり", () => lines.find((x) => x.id === id)); assert.equal(r.code, 0); return args[0] === "sh" ? r.out : r.out && JSON.parse(r.out); };
   return { pid, fire };
 }

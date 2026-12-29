@@ -18,6 +18,7 @@
     "text.mjs",
     "terminals.mjs",
     "wrap.mjs",
+    "line.sh",
     "voice-prompt.md",
     "plugin",
     ".claude-plugin",

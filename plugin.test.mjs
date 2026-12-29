@@ -1,7 +1,8 @@
 // 普段どおり起動した claude を、本物の plugin/hook.sh でつなぐ。端末の道具だけ偽物にする
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Ordered } from "./sessions.mjs";
 import { natural, setup, sleep, until } from "./testkit.mjs";
 
@@ -29,6 +30,10 @@ test("普段どおり起動した claude に、後からつなぐ", async (t) =>
   assert.match(context(await fire({ hook_event_name: "UserPromptSubmit", prompt: "[声 10:00:00〜10:00:01] やって" }, "register")), /声で行われている[\s\S]*AskUserQuestion/);
   assert.equal(await fire({ hook_event_name: "UserPromptSubmit", prompt: "[声 10:00:02〜10:00:03] 次" }, "register"), ""); // 2 回目は渡さない
   assert.match(context(await fire({ hook_event_name: "SessionStart", source: "compact" }, "register")), /声で行われている/); // 要約の後は入れ直す
+
+  // ステータスライン。端末にはそのまま出し、画面には色とリンクを除いた文字を出す
+  writeFileSync(dir + "/line.txt", '\x1b[32m[Opus]\x1b[0m "a\\b" 5h:\t9%\n\x1b]8;;https://example.com\x07二行目\x1b]8;;\x07\n'); const line = `cat ${dir}/line.txt | { ${fileURLToPath(new URL("nrt", import.meta.url))} line || cat; }`;
+  assert.equal(await fire({}, "sh", line), readFileSync(dir + "/line.txt", "utf8")); await until("ステータスライン", () => last("line")?.text === '[Opus] "a\\b" 5h: 9%\n二行目');
 
   got.length = 0;
   const asked = fire(ls), ask = await until("確認の欄", () => last("ask")); await post(`/api/answer?id=${ask.id}&allow=1`);
