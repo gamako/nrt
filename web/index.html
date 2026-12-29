@@ -23,7 +23,7 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 .md table{width:auto;margin:.4rem 0;white-space:normal}.md th,.md td{text-align:left;vertical-align:top;min-width:4.5rem}
 .md .gap{margin-top:.8rem}
 .code{font:.85rem/1.6 ui-monospace,monospace;white-space:pre;overflow-x:auto;overflow-wrap:normal}
-#float{position:absolute;left:0;right:0;bottom:.8rem;display:flex;gap:.6rem;justify-content:center;pointer-events:none}#float button{pointer-events:auto;background:var(--card);box-shadow:0 .1rem .6rem #0003;font-size:.9rem;padding:.35rem 1.1rem}#float [hidden]{display:none}#toask{border-color:light-dark(#b25a00,#ffb566)}
+#float{position:absolute;left:0;right:0;bottom:.8rem;display:flex;gap:.6rem;justify-content:center;pointer-events:none}#float button{pointer-events:auto;background:var(--card);box-shadow:0 .1rem .6rem #0003;font-size:.9rem;padding:.35rem 1.1rem}#float [hidden]{display:none}#float div{position:absolute;inset:auto 1rem 0;max-width:42rem;margin:0 auto;display:flex;justify-content:flex-end}#float #stop{display:flex;align-items:center;gap:.45rem;padding:.5rem 1.2rem;color:light-dark(#4d7a12,#b4dc6a);border-color:currentColor}#float #stop[hidden]{display:none}#stop svg{width:.95rem;height:.95rem;fill:currentColor}#toask{border-color:light-dark(#b25a00,#ffb566)}
 #tray{display:flex;flex-wrap:wrap;gap:.6rem;padding-bottom:.4rem;align-items:center;font-size:.8rem;color:var(--dim)}#tray[hidden]{display:none}#tray div{position:relative}#tray img{display:block;height:3.6rem;max-width:9rem;object-fit:cover;border:1px solid var(--line);border-radius:.4rem}
 #tray button{position:absolute;top:-.4rem;right:-.4rem;width:1.5rem;height:1.5rem;padding:0;line-height:1;font-size:.9rem;background:var(--card)}.clip{display:block;height:3.6rem;width:11rem;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font:.7rem/1.45 ui-monospace,monospace;color:var(--dim);border:1px solid var(--line);border-radius:.4rem;padding:.2rem .5rem;background:var(--card)}.me .clip{width:auto;height:auto;max-height:7rem;margin-top:.5rem}.me img{display:block;max-width:100%;max-height:14rem;margin-top:.5rem;border-radius:.5rem}
 #view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}.mark{outline:2px solid light-dark(#b25a00,#ffb566);outline-offset:.4rem;border-radius:.3rem}
@@ -58,7 +58,7 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 </style>
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
-<div id="view"><main id="log"><div id="list"></div><div id="hint" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
+<div id="view"><main id="log"><div id="list"></div><div id="hint" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button><div><button id="stop" title="今の返事の読み上げを止める（Esc）" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>読むのを止める</button></div></div></div>
 <footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="gear" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
 <small><button id="spend" hidden></button></small></footer>
 <dialog id="settings" aria-labelledby="settings-title"><h2 id="settings-title">設定</h2>
@@ -128,9 +128,9 @@ let unsure = false; // 音で読み上げを止めたが、言葉だったかが
 function cut(list) {
   if (!list.length) return;
   for (const s of list) { clearTimeout(s.timer); s.classList.remove("now"); s.classList.add("cut"); spans.delete(s.num); }
-  if (cutoff) return void cutoff.push(...list);
+  if (cutoff) { cutoff.push(...list); if (cutoff.button.isConnected) list.at(-1).parentNode.append(cutoff.button); return follow(); }
   const all = cutoff = [...list], b = document.createElement("button");
-  b.className = "more"; b.textContent = "▶ 続きを読む";
+  all.button = b; b.className = "more"; b.textContent = "▶ 続きを読む";
   const resume = all.resume = async (first) => {
     if (!on) return add("note", ELSEWHERE);
     if (quiet && !first) await setQuiet(false);
@@ -216,9 +216,14 @@ function rest() {
 function hearing(t, words) { state("hear", t); sketch(words); clearTimeout(idle); if (!talking) idle = setTimeout(rest, 8000); }
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "x-nrt": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
-function playing() { ear?.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
+function playing() { showStop(); ear?.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
 /** 音の出入り口。使っていない間は止めておく（動かしたままだと、機械がスリープしなくなる） */
 const audio = async () => { ctx ??= new AudioContext(); await ctx.resume(); return ctx; };
+/** 読んでいる間だけ出す、止めるボタン。Claude の作業は止めない */
+let hushing = false; // 押してから、サーバーが読み残しを捨て終わるまで。その間に届いた声は鳴らさない
+const showStop = () => { $("stop").hidden = !(nodes.length || waiting.length); };
+async function stopReading() { if ($("stop").hidden) return; hushing = true; unsure = false; cutoff = null; hush(); const r = await post("/api/hush"); if (!r?.ok) hushing = false; }
+$("stop").onclick = stopReading;
 function hush() {
   round++; at = 0; jobs = []; chain = Promise.resolve();
   for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
@@ -240,8 +245,8 @@ const samples = ({ pcm, rate }) => { if (!pcm.length) return null; const b = ctx
 function play(id, span, own) {
   const mine = round, bytes = own ? kome(own.text, own.speed) : fetch("/api/audio?id=" + id).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
   bytes.catch(() => {});
-  waiting.push(span);
-  const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); };
+  waiting.push(span); showStop();
+  const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); showStop(); };
   chain = chain.then(async () => {
     const got = await bytes;
     if (mine !== round) return;
@@ -350,11 +355,12 @@ const got = {
   message: () => { reply = shown = null; },
   text: (m) => { const s = sentence(m.text); s.num = m.id; spans.set(m.id, s); },
   cut: (m) => cut(m.ids.map((id) => spans.get(id)).filter(Boolean)),
+  hushed: () => { hushing = false; },
   show: (m) => show(m.text, m.code, m.main),
   say: (m) => {
     if (quiet && !spans.has(m.id)) return; // 止める前に作っていた声
     const s = spans.get(m.id) ?? sentence(m.text); s.num = m.id; spans.delete(m.id);
-    if (talking) cut([s]); else play(m.id, s, m.speed && m); // 話し始めと行き違いで届いた声は鳴らさない
+    if (talking || hushing) cut([s]); else play(m.id, s, m.speed && m); // 話し始めと行き違いで届いた声は鳴らさない
   },
   done: () => { unqueue(); busy = false; playing(); },
   error: (m) => { add("bad", m.text); rest(); },
@@ -512,7 +518,7 @@ let worklet = null, micId = 0;
 let dropped = false;
 let nextPeek = 0; // 話し続けている間は、途中の声も送って文字を出す。次に送る長さ（32 ms ごとの数）。初めは 2.5 秒、後は 3 秒ごとで、長くなるほど間をあける
 function cancel() { if (!draft && !talking) return; dropped = talking; unsketch(); pcm = []; unsure = false; post("/api/cancel"); }
-addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing && !document.querySelector("dialog[open]")) cancel(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing && !document.querySelector("dialog[open]")) { if (draft || talking) cancel(); else stopReading(); } });
 /** 声を見分ける別スレッド。用意ができるまで待つ */
 let ear = null, earReady = null;
 const listen = () => earReady ??= new Promise((ok, no) => {

@@ -15,6 +15,7 @@ export class State {
   held = new Map();    // 保留にした操作（番号 → 中身）
   approved = new Map(); // 後から許可した操作（中身の鍵 → 期限）。許可は同じ操作に 1 回だけ、10 分まで
   readers = new Map(); // 書いている途中の返事（番号 → Reader）
+  hushed = new Set(); silent = false; // 読むのを止めた、書いている途中の返事の番号と、いま出している文がその返事のものか
   live = [];           // 書いている途中の返事のうち、もう届いた分。途中で切り替えたときに出す
   screen = [];         // 画面に出した文と時刻
   attached = [];       // 貼ったもののうち、まだ渡していないもの

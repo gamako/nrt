@@ -180,7 +180,8 @@ const say = (s, ...items) => {
     if (typeof x !== "string") { tell({ type: "show", text: x.show, code: x.code, main: x.main }); continue; }
     texts.set(++audioId, raw);
     if (texts.size > 1000) texts.delete(texts.keys().next().value);
-    queue.push({ id: audioId, text: raw }); tell({ type: "text", id: audioId, text: x });
+    tell({ type: "text", id: audioId, text: x });
+    if (s.silent) tell({ type: "cut", ids: [audioId] }); else queue.push({ id: audioId, text: raw });
   }
 };
 /** 利用者の話が続いているか。息つぎの間や、渡す前の言葉があるときも含む。この間は読み上げを待たせる */
@@ -417,7 +418,8 @@ async function hook(h, client, onClose) {
       const reader = new Reader(); s.live = []; tellTo(s, { type: "message" });
       s.readers.set(h.message_id, new Ordered((x) => {
         const items = reader.push(x.delta ?? "", x.final, quiet);
-        s.live.push(...items); say(s, ...items);
+        s.live.push(...items); s.silent = s.hushed.has(x.message_id); say(s, ...items); s.silent = false;
+        if (x.final) s.hushed.delete(x.message_id);
         if (x.final) { s.readers.delete(x.message_id); s.live = []; } // 終わった発言は、会話の記録から読める
       }));
     }
@@ -586,6 +588,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/read") {
       const items = JSON.parse(await body(req, 1e5)).map((id) => ({ id, text: texts.get(id) })).filter((x) => x.text);
+      current?.hushed.clear();
       if (url.searchParams.has("first")) { queue.unshift(...items); holdUntil = 0; } else queue.push(...items);
       return end(items.length ? 204 : 404);
     }
@@ -606,6 +609,10 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/watch") { watching = url.searchParams.get("on") === "1"; return end(204); }
     if (url.pathname === "/api/careful") { careful = url.searchParams.get("on") === "1"; return end(204); }
+    if (url.pathname === "/api/hush") { // 今の返事だけ、読み上げをやめる。まだ書いている途中なら、その続きも読まない
+      if (current) for (const id of current.readers.keys()) current.hushed.add(id);
+      drop(); tell({ type: "hushed" }); return end(204);
+    }
     if (url.pathname === "/api/quiet") {
       quiet = url.searchParams.get("on") === "1";
       if (quiet) { epoch++; queue = []; making = null; } // 読み残しは捨てる。画面では読めるので cut は知らせない

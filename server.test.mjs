@@ -61,6 +61,14 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await more("読みを変えた声", "say", reads); assert.equal(last("text").text, "これは nrt と東雲さんの話です。"); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
   await post("/api/read", JSON.stringify([last("say").id])); await more("読み直し", "say", reads + 1); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
 
+  // 読むのを止めると、書いている途中の返事は続きも読まない。画面には出て、「続きを読む」で聞ける。次の返事はまた読む
+  const says = count("say"), part = (id, index, delta, final = false) => hook("aa", { hook_event_name: "MessageDisplay", message_id: id, index, delta: delta + "\n", final });
+  await part("h1", 0, "これは長い返事の一つ目です。"); await more("止める前の声", "say", says);
+  await post("/api/hush"); await until("止めた知らせ", () => last("hushed")); await part("h1", 1, "これは長い返事の二つ目です。", true);
+  const cutId = await until("読まない続き", () => last("text").text === "これは長い返事の二つ目です。" && last("cut").ids[0] === last("text").id && last("text").id);
+  await part("h2", 0, "これは次の返事の文です。", true); await more("次の返事の声", "say", says + 1); assert.equal(last("say").text, "これは次の返事の文です。");
+  await post("/api/read", JSON.stringify([cutId])); await more("続きを読む", "say", says + 2); assert.equal(last("say").text, "これは長い返事の二つ目です。");
+
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
   const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));
