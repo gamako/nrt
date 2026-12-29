@@ -54,6 +54,9 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 .host{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0;margin-left:.5rem;padding:.2rem .6rem;border-radius:.8rem;background:color-mix(in srgb,var(--line) 45%,transparent)}.host>b{font-size:.8rem}.host.down:not(:has(button)){opacity:.7}.host small{margin:0}
 .group i{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:.45rem;font:700 .7rem/1 system-ui,sans-serif;color:#fff;background:#6b7065}.group i[data-tool=Herdr]{background:#2f6fb0}.group i[data-tool="Herdr Core"]{background:#7a52b3}.group i[data-tool=Rex]{background:#b2541a}.group i[data-tool=tmux]{background:#2f7d4a}
 .group i.pic{position:relative;background:none}.pic img{width:100%;height:100%;border-radius:.4rem;object-fit:contain}.pic b{position:absolute;right:-.3rem;bottom:-.3rem;display:grid;place-items:center;width:.95rem;height:.95rem;border-radius:50%;background:#7a52b3;font-size:.6rem;outline:2px solid var(--card)}
+#who button{position:relative}.badge{position:absolute;top:-.15rem;right:0;width:.7rem;height:.7rem;box-sizing:border-box;border-radius:50%;background:var(--card);box-shadow:0 0 0 2px var(--card)}
+.badge[data-is=new]{background:light-dark(#2f7d4f,#6fcf97)}.badge[data-is=ask]{background:light-dark(#b25a00,#ffb566)}.badge[data-is=work]{border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.badge[data-is=work]{animation:none}}
 #who .lent{opacity:.65}#who .sure{border-color:light-dark(#b25a00,#ffb566)}
 #who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
 </style>
@@ -300,8 +303,11 @@ function who(items, hosts = []) {
   if (!items.length && !hosts.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
   const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
-    const b = make("button", x.ask ? "ask-me" : ""), mark = x.elsewhere ? "ほかで使用中" : x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
-    const asking = x.elsewhere && sure?.client === x.client; b.textContent = x.name + (asking ? "・こちらで使う" : mark ? "・" + mark : ""); b.title = x.title; if (asking) b.classList.add("sure"); else if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
+    const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
+    const asking = x.elsewhere && sure?.client === x.client; b.textContent = x.name + (asking ? "・こちらで使う" : x.elsewhere ? "・ほかで使用中" : ""); b.title = x.title;
+    // 様子は、幅が変わって行が折り返さないように、角に重ねた印で出す
+    if (mark && !x.elsewhere) { const m = make("span", "badge"); m.dataset.is = x.ask ? "ask" : x.unread ? "new" : "work"; m.title = mark; m.setAttribute("role", "img"); m.setAttribute("aria-label", mark); m.style.animationDelay = -(performance.now() % 1000) + "ms"; b.append(m); } // 一覧を作り直しても、回る印が止まって見えないように
+    if (asking) b.classList.add("sure"); else if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
     b.onclick = async () => {
       if (x.elsewhere && !asking) { clearTimeout(sure?.timer); sure = { client: x.client, at: Date.now(), timer: setTimeout(() => { sure = null; again(); }, 5000) }; return again(); }
       if (asking) { if (Date.now() - sure.at < 400) return; clearTimeout(sure.timer); sure = null; } // 続けて 2 回押しただけでは移さない

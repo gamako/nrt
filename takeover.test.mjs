@@ -55,6 +55,10 @@ test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t
   await take(near, there().client); await near.post(`/api/answer?id=${card.id}&allow=1`); await until("許可が渡る", () => /%9 \[画面\] 保留にしていた操作/.test(far.typed()));
   assert.equal((await fire(ls, "wait")).hookSpecificOutput.decision.behavior, "allow");
 
+  // 許可を押すのと、移るのが重なったら、許可は使わずに端末に戻すか、先に押したほうが勝つ。どちらでも、移った後の答えは使わない
+  near.got.splice(0, near.got.length - 1); asked = fire(ls, "wait"); card = await until("こちらの確認の欄", () => near.last("ask"));
+  await take(far, me); const late = near.post(`/api/answer?id=${card.id}&allow=1`); assert.equal(await asked, ""); await late; await take(near, there().client);
+
   // こちらの許可待ちの間に、向こうが取り返す
   near.got.splice(0, near.got.length - 1); asked = fire(ls, "wait"); await until("こちらの確認の欄", () => near.last("ask"));
   await take(far, me); assert.equal(await asked, ""); await until("向こうに戻る", () => far.item(me).current && there().elsewhere && !there().current);
@@ -69,11 +73,15 @@ test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t
   // 続けて別の相手を選んでも、最後のものだけを持つ
   await take(far, "aa"); await Promise.all([take(near, there().client), take(near, there(two).client)]); await until("最後の相手", () => there(two).current && !there().current && far.item(two).elsewhere && !far.item(me).elsewhere);
 
+  // 選べるかの返事を待つ間に、元の相手を押し直したら、元の相手のまま
+  const [, again] = await Promise.all([take(near, there().client), near.post("/api/select?client=" + there(two).client)]); assert.equal(again.status, 204);
+  await sleep(300); assert.ok(there(two).current && !far.item(me).elsewhere && far.item(two).elsewhere);
+
   // 切れたら空く。向こうは自動では選ばず、こちらはつなぎ直して選び直す
   const cut = () => process.kill(Number(readFileSync(dir + "/link", "utf8")));
-  cut(); await until("切れて空く", () => !far.item(two).elsewhere); assert.equal(far.item(two).current, false); await until("選び直す", () => there(two)?.current, 9000);
+  cut(); await until("切れて空く", () => !far.item(two).elsewhere && !host().up); assert.equal(far.item(two).current, false); await until("選び直す", () => there(two)?.current, 9000);
   // 切れている間に向こうが選んだら、取り返さない
-  cut(); await until("切れて空く", () => !far.item(two).elsewhere); await far.pick(two); await until("つながる", () => there(two), 9000); await sleep(300); assert.equal(there(two).current, false); assert.equal(there(two).elsewhere, true);
+  cut(); await until("切れて空く", () => !far.item(two).elsewhere && !host().up); await far.pick(two); await until("つながる", () => there(two), 9000); await sleep(300); assert.equal(there(two).current, false); assert.equal(there(two).elsewhere, true);
 
   // 客が黙り込んでも、普段の claude を長く待たせない
   const [, inner] = [0, spawnSync("pgrep", ["-P", readFileSync(dir + "/link", "utf8")], { encoding: "utf8" }).stdout.trim()]; process.kill(Number(inner), "SIGSTOP");

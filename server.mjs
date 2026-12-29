@@ -122,16 +122,18 @@ async function settle(message, read = true) {
 }
 let lost = null; // 選んでいたのに、機械との接続が切れた相手。つなぎ直したら選び直す
 /** 話す相手を選ぶ。1 つの相手を選べる画面は 1 つだけなので、ほかの画面が選んでいれば、take のときだけ移してもらう。選べたら true */
-let choosing = null;
+let choosing = null, picks = 0; // 選べるかの返事を待っている相手と、選んだ回数
 async function choose(s, take) {
-  if (s === current) return true;
   if (s.elsewhere && !take) return false;
-  choosing = s;
+  const mine = ++picks; choosing = null;
+  if (s === current) return true;
   if (s.host) {
+    choosing = s;
     let ok = false; try { ok = await s.claim(take); } catch (e) { log("claim", e.message); }
-    if (choosing !== s || !sessions.has(s)) { if (ok) s.leave(); return false; } // 待っている間に、別の相手を選んだ
-    if (!ok || s.elsewhere) return false; // 選んだすぐ後に、ほかの画面に取られた
-  } else { s.guest = null; s.elsewhere = false; }
+    if (mine !== picks) { if (ok && s !== choosing && s !== current) s.leave(); return s === choosing || s === current; } // 待っている間に、選び直した
+    choosing = null;
+    if (!ok || s.elsewhere || !sessions.has(s)) return false; // elsewhere は、選んだすぐ後に、ほかの画面に取られたとき
+  } else if (s.guest) { s.guest = null; s.elsewhere = false; unask(s); }
   select(s); return true;
 }
 /** ほかの画面に移った相手から離れる */
@@ -175,7 +177,7 @@ function changed(added, removed, cut = false) {
   }
   for (const s of added) { log("start", s.client, s.cwd, s.terminal.name); if (shared(s)) for (const g of guests) g.added(s); }
   const back = lost && !current && added.find((s) => s.client === lost.client && s.born === lost.born);
-  if (back) { lost = null; choose(back).then((ok) => { if (!ok && !current && back.elsewhere) tell({ type: "gone", cut: "away" }); }); }
+  if (back && !choosing) choose(back).then((ok) => { if (!ok && !current && back.elsewhere) { lost = null; tell({ type: "gone", cut: "away" }); } }); // 返事の前にまた切れたら、lost を残して次に選び直す
   // ほかに誰もいないところで始まったものは、選ぶまでもない
   if (!current && added.length === 1 && !added[0].plain && sessions.list.size === 1) select(added[0]);
   tellList();
@@ -192,7 +194,9 @@ const hosts = new Hosts({
 // 出来事は全員に届け、どの画面がどの相手を選んでいるかは、このサーバーだけが決める
 const guests = new Set(), shared = (s) => s.plain && !s.host;
 const tellOwner = (s) => { if (s && shared(s)) for (const g of guests) g.owner(s); };
-function lend(s, guest) { s.guest = guest; s.elsewhere = !!guest; tellOwner(s); if (guest && s === current) lose(); else tellList(); }
+/** 選んでいる画面が替わったら、答えを待っている許可の確認は端末に戻す。前の画面の答えが、後から届いても使わない */
+const unask = (s) => { for (const f of s.asked) f(); };
+function lend(s, guest) { if (s.guest !== guest) unask(s); s.guest = guest; s.elsewhere = !!guest; tellOwner(s); if (guest && s === current) lose(); else tellList(); }
 function welcome(req, socket, head) {
   if (req.url !== "/api/guest" || !isKey(req.headers["x-nrt"])) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
   const g = new Far({
@@ -221,8 +225,8 @@ async function hookAll(h, client, onClose) {
   const here = hook(h, client, (f) => cancels.push(f)); here.catch(() => {}); const owner = far.find((x) => x.mine)?.p;
   if (!permission) return (await owner) ?? here;
   const all = [here, ...far.map((x) => x.p)];
-  const got = await new Promise((ok) => { for (const p of all) p.then((v) => { if (v) ok(v); }, () => {}); Promise.allSettled(all).then(() => ok()); });
-  stop(); return got;
+  let back; const got = await new Promise((ok) => { back = () => ok(); s.asked.add(back); for (const p of all) p.then((v) => { if (v) ok(v); }, () => {}); Promise.allSettled(all).then(() => ok()); });
+  s.asked.delete(back); stop(); return got;
 }
 setInterval(rescan, 2000);
 
@@ -320,7 +324,7 @@ async function submit(s, text, spoken) {
   try {
     if (!sessions.has(s)) throw new Error("相手の Claude Code が終わっています");
     free(s);
-    if (spoken && isStop(text)) { if (s === current) drop(); await terminal.keys("esc"); tellTo(s, { type: "sent", text: "（止めました）" }); return; }
+    if (spoken && isStop(text)) { if (s === current) drop(); await terminal.keys(() => free(s), "esc"); tellTo(s, { type: "sent", text: "（止めました）" }); return; }
     if (spoken && isNow(text)) { await now(s); return; }
     const t = spoken ? typed(text) : text.replace(/[\p{Cc}\s]+/gu, " ").trim();
     if (!t && (spoken || !s.attached.length)) return; // 添付だけなら、「送る」で送れる
@@ -340,7 +344,7 @@ const free = (s) => { if (s.elsewhere) throw new Error("ほかの画面で使っ
     コマンドの実行中なら裏に回して続き、文を書いている途中なら中断する */
 async function now(s) {
   free(s);
-  if (await s.terminal.working()) await s.terminal.keys("ctrl+x", "ctrl+s");
+  if (await s.terminal.working()) await s.terminal.keys(() => free(s), "ctrl+x", "ctrl+s");
   tellTo(s, { type: "now" });
 }
 /** 端末に入力する。確認画面が閉じるまで少し待つ。閉じなければ false */
@@ -348,7 +352,7 @@ async function enter(s, text, still = () => true) {
   for (let i = 0; ; i++) {
     if (!still()) return false;
     free(s);
-    try { await s.terminal.prompt(text); return true; } catch (e) {
+    try { await s.terminal.prompt(text, () => free(s)); return true; } catch (e) {
       if (!e.message.includes("agent_blocked")) throw e;
       if (i >= 10) { if (s === current) say(s, "端末で確認待ちです。先にそちらで答えてください。"); else fail("渡せませんでした", new Error("前の相手が、端末で確認待ちです")); return false; }
       await sleep(300);

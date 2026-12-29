@@ -44,7 +44,7 @@ class Remote extends State {
     super(); const ask = (act, ...a) => host.call(m.c, act, a);
     Object.assign(this, { host: host.name, client: `${host.name}:${m.c}.${createHash("sha256").update(text(m.born)).digest("hex").slice(0, 8)}`, cwd: text(m.cwd), born: text(m.born), // 番号が使い回されても、別の相手になる
       pasteDir: host.pasteDir, elsewhere: m.who === "other" });
-    this.terminal = { kind: m.kind, name: text(m.name), blocked: () => ask("blocked"), working: () => ask("working").catch(() => false), prompt: (text) => ask("prompt", text), keys: (...k) => ask("keys", ...k) };
+    this.terminal = { kind: m.kind, name: text(m.name), blocked: () => ask("blocked"), working: () => ask("working").catch(() => false), prompt: (text) => ask("prompt", text), keys: (...k) => ask("keys", ...k.filter((x) => typeof x === "string")) };
     this.claim = async (take) => await ask("select", !!take) === true; // 選べたら true。take は、ほかの画面が選んでいても移してもらう
     this.leave = () => { ask("leave").catch(() => {}); };
     this.past = async () => cleanPast(await ask("past"));

@@ -99,11 +99,12 @@ export function open({ kind, id }, busy, env = process.env, check = async () => 
   const blocked = async () => (t.status ? (await t.status()) === "blocked" : isDialog(await t.screen()));
   return {
     name: `${kind} ${id}`, kind, blocked,
-    keys: (...k) => inTurn(async () => { await check(); await t.keys(...k); }),
+    /** キーを押す。初めに関数を渡すと、順番が来たときに呼び、投げれば押さない */
+    keys: (...k) => inTurn(async () => { await check(); if (typeof k[0] === "function") k.shift()(); await t.keys(...k); }),
     working: () => (t.status ? t.status().then((s) => s === "working", () => false) : Promise.resolve(busy())),
     /** 言葉を渡す。確認の画面が出ているときは渡さず、agent_blocked で失敗する */
-    prompt: (text) => inTurn(async () => {
-      await check();
+    prompt: (text, still) => inTurn(async () => {
+      await check(); still?.(); // 順番を待つ間に、ほかの画面に移っていれば投げる
       text = text.replace(/[\p{Cc}]+/gu, " ");
       if (!t.status && await blocked()) throw new Error("agent_blocked");
       if (t.submit) return void await t.submit(text);

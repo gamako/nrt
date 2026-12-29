@@ -9,12 +9,12 @@ export function sweep() { try { for (const f of readdirSync(pasteDir)) if (PASTE
 
 // 頼まれてできること。任意のコマンドは受けない
 const DO = {
-  prompt: (s, text) => s.terminal.prompt(String(text)),
-  keys: (s, ...k) => s.terminal.keys(...k.filter((x) => /^(esc|enter|ctrl\+[a-z])$/.test(x))),
+  prompt: (s, still, text) => s.terminal.prompt(String(text), still),
+  keys: (s, still, ...k) => s.terminal.keys(still, ...k.filter((x) => /^(esc|enter|ctrl\+[a-z])$/.test(x))),
   blocked: (s) => s.terminal.blocked(),
   working: (s) => s.terminal.working(),
   past: (s) => s.past(),
-  paste: (s, name, data) => {
+  paste: (s, still, name, data) => {
     if (!PASTE.test(name)) throw new Error("ファイル名が違います");
     mkdirSync(pasteDir, { recursive: true }); writeFileSync(`${pasteDir}/${name}`, Buffer.from(data, "base64")); return `${pasteDir}/${name}`;
   },
@@ -47,8 +47,10 @@ export class Far {
       const s = this.get(m.c); if (!s) throw new Error("相手の Claude Code が終わっています");
       this.guard();
       if (!Object.hasOwn(this.does, m.act)) throw new Error("知らない頼みです: " + m.act);
-      if (WRITES.includes(m.act) && this.who(s) === "other") throw new Error("ほかの画面で使っています");
-      this.out({ t: "result", n: m.n, v: await this.does[m.act](s, ...m.a) });
+      // 誰も選んでいなければ書ける（話した後で別の相手に切り替えても、その言葉は届けるため）。順番を待つものは、その番でもう一度確かめる
+      const still = () => { this.guard(); if (this.who(s) === "other") throw new Error("ほかの画面で使っています"); };
+      const writes = WRITES.includes(m.act); if (writes) still();
+      this.out({ t: "result", n: m.n, v: await this.does[m.act](s, ...(writes ? [still] : []), ...m.a) });
     } catch (e) { this.out({ t: "result", n: m.n, e: e.message }); }
   }
   /** 待たせているフックを、空の返事で端末の確認画面に戻す */

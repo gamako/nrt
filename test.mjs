@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Reader, answer, ending, history, imageType, isCancel, isNow, isStop, operation, read, readings, shown, summary, typed, voiceTag } from "./text.mjs";
 import { choose } from "./terminals.mjs";
+import { readFileSync } from "node:fs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
   assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
@@ -99,4 +100,9 @@ test("送り先は一番内側の道具。環境変数だけでは決めない",
   assert.deepEqual(choose(["zsh", "herdr-core"], { ...env, HC_TERMINAL_ID: "t7" }), { kind: "herdr-core", id: "t7" });
   assert.equal(choose(["bash", "rex"], env), null); // 内側が分かっても、場所が分からなければ送らない
   assert.equal(choose(["bash", "systemd"], env), null); assert.equal(choose([], env), null); // どれの中でもなければ wrap を使う
+});
+
+test("使うプログラムが、すべて配布物に入っている", () => {
+  const read = (f) => readFileSync(new URL(f, import.meta.url), "utf8"), { files } = JSON.parse(read("package.json"));
+  for (const f of files.filter((x) => x.endsWith(".mjs"))) for (const [, x] of read(f).matchAll(/from "\.\/([^"]+)"/g)) assert.ok(files.includes(x), `${f} が使う ${x}`);
 });

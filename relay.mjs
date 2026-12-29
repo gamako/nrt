@@ -14,12 +14,14 @@ mkdirSync(plainDir, { recursive: true });
 const quit = (word, code) => process.stdout.write(`${HELLO}${word}\n`, () => process.exit(code));
 
 // 動いているものがあれば、上書きしない。返事の無いソケットは、前の中継やサーバーの残り
-const other = await holder(serverFile);
+const before = where(), other = await holder(serverFile);
 if (other && !other.relay) guest(other);
 // ほかの中継なら譲る。手元の画面で「こちらで使う」を押したとき（take）は、送り先を書き換えて、相手に譲ってもらう
 else if (other && process.argv[2] !== "take") quit("busy", 3);
 else await relay();
 
+/** 送り先のファイルの中身。初めに見たときから変わっていれば、その間にほかの nrt が動き始めた */
+function where() { try { return readFileSync(serverFile, "utf8"); } catch { return ""; } }
 function guest({ path, key }) {
   const req = http.request({ socketPath: path, path: "/api/guest", headers: { host: "localhost", "x-nrt": key, connection: "Upgrade", upgrade: "nrt" } });
   req.on("upgrade", (_, socket, head) => {
@@ -80,7 +82,9 @@ async function relay() {
   sweep();
   for (const f of readdirSync(base)) if (/^relay-\d+\.sock$/.test(f) && !await answers(`${base}/${f}`)) rmSync(`${base}/${f}`, { force: true });
   server.on("error", (e) => { console.error(e.message); process.exit(1); }).listen(socketFile, () => {
-    mine = statSync(socketFile).ino; writeFileSync(serverFile, pointer);
+    mine = statSync(socketFile).ino;
+    const now = where(); if (now && now !== before) { rmSync(socketFile, { force: true }); return quit("busy", 3); }
+    writeFileSync(serverFile, pointer);
     process.stdout.write(`${HELLO}${VERSION}\n`); far.hello();
     scan(); setInterval(scan, 2000);
   });
