@@ -1,7 +1,7 @@
 // 2 つの Claude Code との間の、声と返事の行き先を確かめる
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { setup, sleep, until } from "./testkit.mjs";
 
 test("声は話し始めたときに選んでいた相手に届き、選んでいない相手の返事は印だけになる", async (t) => {
@@ -54,6 +54,12 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await post("/api/careful?on=1"); const sents2 = count("sent"); await say(3); await more("続きを待つ", "waiting", waits + 3); await say(1); await more("聞き直した言葉", "sent", sents2); assert.equal(last("sent").text, "えっと、一つ目です。（聞き直し）");
   await post("/api/start?u=long&client=aa"); await post("/api/partial?u=long", Buffer.alloc(40000, 2)); await until("途中の言葉", () => last("heard").text === "二つ目です。");
   await post("/api/partial?u=nobody", Buffer.alloc(40000, 1)); await post("/api/cancel"); await more("途中で取り消し", "cancelled", 2); assert.equal(count("sent"), sents2 + 1); assert.equal(last("heard").text, "二つ目です。");
+
+  // 読みがなと読みの辞書は、声にだけ効く。辞書は、書き足した次の文から効く
+  const reads = count("say"); mkdirSync(dir + "/.config/nrt", { recursive: true }); writeFileSync(dir + "/.config/nrt/yomi.txt", "nrt=のりと\n");
+  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "y1", index: 0, delta: "これは nrt と{東雲|しののめ}さんの話です。\n", final: true });
+  await more("読みを変えた声", "say", reads); assert.equal(last("text").text, "これは nrt と東雲さんの話です。"); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
+  await post("/api/read", JSON.stringify([last("say").id])); await more("読み直し", "say", reads + 1); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
 
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });

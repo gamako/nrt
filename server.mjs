@@ -7,7 +7,7 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, rea
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PASTE, Reader, answer, imageType, isCancel, isNow, isStop, operation, safeName, summary, typed, voiceTag } from "./text.mjs";
+import { PASTE, Reader, answer, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 
@@ -162,21 +162,25 @@ let maker = "kome"; // 声を作るところ。kome はブラウザの中、voic
 const hasVoicevox = () => fetch(voicevox + "/version", { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
 let watching = true; // 画面を見ているか、マイクが入っているか。違えば、許可の確認は端末だけに任せる
 let quiet = false; // 読み上げを止めているか。画面のボタンで変わる
+/** 読みの辞書。Claude や利用者が書き足したら、次の文から効くように、毎回読む */
+const yomi = () => { try { return readings(readFileSync(process.env.NRT_YOMI || homedir() + "/.config/nrt/yomi.txt", "utf8")); } catch (e) { if (e.code !== "ENOENT") log("yomi", e.message); return new Map(); } };
 const seen = (s, text) => { if (text.trim()) s.screen.push({ time: Date.now(), text }); if (s.screen.length > 300) s.screen.shift(); };
 /** 選んでいる相手の文を、読み上げずに画面に出す */
 const show = (...items) => {
-  for (const x of items) { seen(current, x.show ?? x); tell({ type: "show", text: x.show ?? x, code: x.code ?? false, main: x.main ?? typeof x === "string" }); }
+  for (let x of items) { if (typeof x === "string") x = shown(x); seen(current, x.show ?? x); tell({ type: "show", text: x.show ?? x, code: x.code ?? false, main: x.main ?? typeof x === "string" }); }
 };
 /** 文字はすぐ画面に出し、声は後から同じ番号で送る。{ show } は画面にだけ出す。選んでいない相手の分は出さない */
 const say = (s, ...items) => {
   if (!device || s !== current || !settled) return;
   for (let x of items) {
+    const raw = x;
+    if (typeof x === "string") x = shown(x);
     if (quiet && typeof x === "string") x = { show: x, code: false, main: true };
     seen(s, x.show ?? x);
     if (typeof x !== "string") { tell({ type: "show", text: x.show, code: x.code, main: x.main }); continue; }
-    texts.set(++audioId, x);
+    texts.set(++audioId, raw);
     if (texts.size > 1000) texts.delete(texts.keys().next().value);
-    queue.push({ id: audioId, text: x }); tell({ type: "text", id: audioId, text: x });
+    queue.push({ id: audioId, text: raw }); tell({ type: "text", id: audioId, text: x });
   }
 };
 /** 利用者の話が続いているか。息つぎの間や、渡す前の言葉があるときも含む。この間は読み上げを待たせる */
@@ -190,7 +194,7 @@ function drop() {
 (async () => {
   for (;;) {
     if (!queue.length || talking() || Date.now() < holdUntil) { await sleep(30); continue; }
-    const { id, text } = queue.shift(), mine = epoch;
+    const { id, text: raw } = queue.shift(), mine = epoch, text = read(raw, yomi());
     if (maker === "kome") { tell({ type: "say", id, text, speed }); continue; }
     making = id;
     try {
@@ -389,7 +393,7 @@ function brief(s, h) {
   const voice = h.hook_event_name === "UserPromptSubmit" ? /^\[(声|画面)[ \]]/.test(h.prompt ?? "") && s.briefed !== h.session_id : h.source === "compact" && s.briefed === h.session_id;
   if (!voice) return;
   s.briefed = h.session_id;
-  const additionalContext = readFileSync(here + "voice-prompt.md", "utf8").trim() + "\n- 質問は文章で書く。AskUserQuestion は、声の画面に出ないので使わない。";
+  const additionalContext = readFileSync(here + "voice-prompt.md", "utf8").trim() + "\n- 質問は文章で書く。AskUserQuestion は、声の画面に出ないので使わない。" + (s.host ? "\n- 読みの辞書は利用者の手元の機械にあり、ここからは書けない。頼まれたら、手元の Claude に頼むよう伝える。" : "");
   return { hookSpecificOutput: { hookEventName: h.hook_event_name, additionalContext } };
 }
 /** フックへの返事（JSON にするもの）を返す。無ければ undefined。onClose は、相手が待つのをやめたときに呼ばれる関数を受け取る */
@@ -577,7 +581,7 @@ async function serve(req, res) {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
       if (!talking()) drop();
       speaking = Date.now();
-      uttering.set(url.searchParams.get("u"), { from: speaking, s: aimed, reading: texts.get(Number(url.searchParams.get("reading"))) });
+      uttering.set(url.searchParams.get("u"), { from: speaking, s: aimed, reading: shown(texts.get(Number(url.searchParams.get("reading"))) ?? "") });
       return end(204);
     }
     if (url.pathname === "/api/read") {

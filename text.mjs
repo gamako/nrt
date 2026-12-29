@@ -1,7 +1,26 @@
 // 文字の処理だけ（通信なし）。test.mjs で確かめる
 
+// 読みがな。{表示|よみ} と書くと、画面には表示を、声にはよみを使う。よみはかなだけなので、ふつうの { | } とは紛れない。
+// 分けている間は、ほかの記号と混ざらないように、文字としては使われない 3 文字で囲んでおく
+const ruby = (s) => s.replace(/`[^`]*`|\{([^{}|。！？!?]{1,40})\|([ぁ-ゖァ-ヺー・、 　]{1,60})\}/g, (all, text, yomi) => (yomi ? `\uE000${text}\uE001${yomi}\uE002` : all));
+const RUBY = /\uE000([^\uE001]*)\uE001([^\uE002]*)\uE002/g;
+/** 画面に出す文字 */
+export const shown = (s) => s.replace(RUBY, "$1");
+/** 声にする文字。words は読みの辞書（readings の形） */
+export const read = (s, words = new Map()) => {
+  s = s.replace(RUBY, "\uE001$2\uE002"); // 付けてある読みがなは、辞書より優先する
+  if (words.size) {
+    const list = [...words.keys()].sort((a, b) => b.length - a.length).map((w) => (/^[a-z0-9]/.test(w) ? "(?<![a-z0-9])" : "") + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + (/[a-z0-9]$/.test(w) ? "(?![a-z0-9])" : ""));
+    s = s.replace(new RegExp("\uE001[^\uE002]*\uE002|" + list.join("|"), "gi"), (w) => (w[0] === "\uE001" ? w : words.get(w.toLowerCase()) ?? w));
+  }
+  return s.replace(/[\uE001\uE002]/g, "");
+};
+/** 読みの辞書。1 行に 1 つ「言葉=よみ」。# で始まる行は飛ばす */
+export const readings = (text) => new Map(text.split("\n").map((l) => /^\s*([^#=\s][^=]*?)\s*=\s*(\S.*?)\s*$/.exec(l)).filter(Boolean).map((m) => [m[1].toLowerCase(), m[2]]));
+
 /** 返事の文字を少しずつ受け取り、読み上げる文（文字列）と、画面にだけ出すもの（{ show, code }）に分ける。
-    「> 」で始まる行・コード・表は画面にだけ出す（code でないものはマークダウンのまま渡し、画面で整える）。URL は「リンク」と読む */
+    「> 」で始まる行・コード・表は画面にだけ出す（code でないものはマークダウンのまま渡し、画面で整える）。URL は「リンク」と読む。
+    読み上げる文は、読みがなが付いたままなので、shown か read を通して使う */
 export class Reader {
   code = false; line = ""; now = "";
   /** quiet は読み上げを止めているとき。全部を、読むための本文（{ show, main }）としてマークダウンのまま渡す */
@@ -20,7 +39,7 @@ export class Reader {
     if (/^\s*\|/.test(line)) return this.show(line, false, out);
     if (/^\s*>/.test(line)) return this.show(line.replace(/^\s*(>\s?)+/, ""), false, out);
     if (/^\s*([-*_]\s*){3,}$/.test(line)) return;
-    const text = line.replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
+    const text = ruby(line).replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/[^\s）)」]+/g, "リンク").replace(/[*`#|]/g, "").trim();
     if (!text) return this.flush(out);
     for (const part of text.match(/[^。！？!?]*[。！？!?]+|[^。！？!?]+$/g) ?? []) {
@@ -35,13 +54,14 @@ export class Reader {
   }
   show(text, code, out, main) {
     this.flush(out);
+    if (!code && !this.code) text = shown(ruby(text));
     const last = out.at(-1);
     if (last?.show != null && last.code === code && last.main === main) last.show += "\n" + text; else out.push({ show: text, code, ...(main && { main }) });
   }
   flush(out) {
     const s = this.now.replace(/、$/, "").trim();
     this.now = "";
-    for (let i = 0; i < s.length; i += 200) out.push(s.slice(i, i + 200));
+    out.push(...(s.match(/(?:\uE000[^\uE002]*\uE002|[^]){1,200}/g) ?? []));
   }
 }
 
@@ -104,7 +124,7 @@ export function history(jsonl, max = 120) {
     const c = r.type === "attachment" ? (r.attachment?.type === "queued_command" ? r.attachment.prompt : null) : r.message?.content;
     const text = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
     if (!text) continue;
-    if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet) }); continue; }
+    if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet).map((x) => (typeof x === "string" ? shown(x) : x)) }); continue; }
     if (/^(<|\[SYSTEM|\[Request interrupted)/.test(text)) continue; // コマンドや仕組みからの知らせ
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
     const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];

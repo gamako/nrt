@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Reader, answer, history, imageType, isCancel, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, history, imageType, isCancel, isNow, isStop, operation, read, readings, shown, summary, typed, voiceTag } from "./text.mjs";
 import { choose } from "./terminals.mjs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
@@ -17,6 +17,20 @@ test("読み上げなしのときは、全部をマークダウンのまま本�
   const r = new Reader();
   assert.deepEqual(r.push("**結論**です。\n\n> 補足\n```sh\n> x\n", false, true), [{ show: "**結論**です。\n\n補足\n```sh\n> x", code: false, main: true }]);
   assert.deepEqual(r.push("```\n- 終", true, true), [{ show: "```\n- 終", code: false, main: true }]);
+});
+test("読みがな。画面と声で、部分的に変える", () => {
+  const both = (s, words) => new Reader().push(s, true).map((x) => (typeof x === "string" ? [shown(x), read(x, words)] : x.show));
+  assert.deepEqual(both("これは{nrt|のりと}の**画面**です。"), [["これはnrtの画面です。", "これはのりとの画面です。"]]);
+  assert.deepEqual(both("> {nrt|のりと}の場所\n| {nrt|のりと} | b |"), ["nrtの場所\n| nrt | b |"]);
+  assert.deepEqual(new Reader().push("{nrt|のりと}です", true, true), [{ show: "nrtです", code: false, main: true }]);
+  // 紛れやすいもの。よみがかなだけでなければ変えない。コードの中も変えない
+  assert.deepEqual(both("型は {a|b} と {x: 1} です。`{a|あ}` も。"), [["型は {ab} と {x: 1} です。", "型は {ab} と {x: 1} です。"], ["{aあ} も。", "{aあ} も。"]]);
+  assert.deepEqual(both("```\n{a|あ}\n```"), ["{a|あ}"]);
+  assert.equal(both("あ".repeat(198) + "{nrt|のりと}です。").map((x) => x[1]).join(""), "あ".repeat(198) + "のりとです。");
+  const words = readings("# 読み\nnrt = のりと\n祝詞=のりと\nC++=しーぷらぷら\n壊れた行\n=x\n");
+  assert.deepEqual([...words.keys()], ["nrt", "祝詞", "c++"]);
+  assert.equal(read("NRTとnrtは祝詞。C++とnrt2とentrntとmy-nrt", words), "のりととのりとはのりと。しーぷらぷらとnrt2とentrntとmy-のりと");
+  assert.deepEqual(both("{nrt|えぬあーるてぃー}とnrt。", words), [["nrtとnrt。", "えぬあーるてぃーとのりと。"]]);
 });
 test("許可の確認中の返事", () => {
   for (const s of ["許可する。", "はい", "うん。", "OK"]) assert.equal(answer(s), "allow");
