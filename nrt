@@ -69,8 +69,16 @@ fi
 # 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
 export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
 (umask 077; mkdir -p "$NRT_PASTES")
-# サーバーは 1 つだけ動かし、どの claude からも使う。この端末を閉じても残るように、端末から切り離して起動する
-case $(ask "$api/ping") in
+# サーバーは 1 つだけ動かし、どの claude からも使う。この端末を閉じても残るように、端末から切り離して起動する。
+# nrt が新しくなっていたら、動いている古いサーバーと入れ替える（つながっている claude は、登録ファイルから元に戻る）
+NRT_VERSION=$(cat "$here"/*.mjs "$here/voice-prompt.md" | cksum | tr ' ' '-'); export NRT_VERSION
+up=$(ask "$api/ping")
+if [ "$up" = 200 ] && [ "$(curl -s -m 3 -H @"$NRT_STATE/hook-header" "$api/ping")" != "nrt $NRT_VERSION" ]; then
+    ask -X POST "$api/stop" >/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do up=$(ask "$api/ping"); [ "$up" = 200 ] || break; sleep 0.2; done
+    [ "$up" != 000 ] || echo "古い版のサーバーを、新しい版に入れ替えました"
+fi
+case $up in
     200) ;;
     000) node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
         require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log" ;;

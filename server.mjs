@@ -425,7 +425,7 @@ http.createServer(async (req, res) => {
     if (["/hook", "/api/ping", "/api/stop", "/api/status"].includes(url.pathname) ? !isKey(req.headers["x-nrt"]) : !hasCookie(req))
       return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
-      if (url.pathname === "/api/ping") return res.writeHead(200).end("nrt");
+      if (url.pathname === "/api/ping") return res.writeHead(200).end("nrt " + (process.env.NRT_VERSION ?? ""));
       if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("")); }
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
