@@ -501,7 +501,7 @@ async function hook(h, client, onClose) {
   if (h.hook_event_name === "UserPromptSubmit" || h.hook_event_name === "Stop" || (h.hook_event_name === "MessageDisplay" && h.final)) { s.said++; if (!device) s.missed = true; }
   if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
   // 端末やほかの画面で入力した言葉も出す。この画面から渡したものは、渡したときに出してある
-  if (h.hook_event_name === "UserPromptSubmit" && !fromHere(s, h.prompt ?? "")) for (const x of history(JSON.stringify({ type: "user", message: { content: h.prompt ?? "" } }))) tellTo(s, { type: "other", text: x.note ?? (x.me || "（添付）"), note: !!x.note });
+  if (h.hook_event_name === "UserPromptSubmit" && !fromHere(s, h.prompt ?? "")) for (const x of history(JSON.stringify({ type: "user", message: { content: h.prompt ?? "" } }))) tellTo(s, { type: "other", text: x.note ?? (x.me || "（添付）"), note: !!x.note, pasted: x.pasted });
   if (s.plain && ["SessionStart", "UserPromptSubmit"].includes(h.hook_event_name)) {
     if (h.hook_event_name === "UserPromptSubmit") tellList();
     return brief(s, h);

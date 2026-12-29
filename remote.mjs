@@ -33,7 +33,7 @@ function cleanPast(list) {
   return (Array.isArray(list) ? list : []).filter(isObject).map((x) => {
     if (typeof x.note === "string") return { note: x.note };
     if (Array.isArray(x.ai)) return { ai: x.ai.filter((y) => typeof y === "string" || (isObject(y) && typeof y.show === "string")).map((y) => (typeof y === "string" ? y : { show: y.show, code: !!y.code, main: !!y.main })) };
-    return { me: text(x.me), files: (Array.isArray(x.files) ? x.files : []).filter((f) => typeof f === "string") };
+    return { me: text(x.me), ...(x.pasted === true && { pasted: true }), files: (Array.isArray(x.files) ? x.files : []).filter((f) => typeof f === "string") };
   });
 }
 

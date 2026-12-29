@@ -72,7 +72,7 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   // 端末で入力した言葉も出す。画面から渡した言葉は、二重に出さない。仕組みの知らせは出さない
   const typedIn = (prompt) => hook("aa", { hook_event_name: "UserPromptSubmit", prompt }), others = count("other");
   await post("/api/type?client=aa", "画面で打った\n言葉"); await typedIn("画面で打った 言葉"); await typedIn("<task-notification>x</task-notification>");
-  await typedIn('\n\n<pasted_content id="a1">\n貼り付けた\n<b>文</b>\n</pasted_content id="a1">'); await until("端末の言葉", () => last("other")?.text === "貼り付けた\n<b>文</b>");
+  await typedIn('\n\n<pasted_content id="a1">\n貼り付けた\n<b>文</b>\n</pasted_content id="a1">'); await until("端末の言葉", () => last("other")?.text === "貼り付けた\n<b>文</b>"); assert.equal(last("other").pasted, true);
   await typedIn("画面で打った 言葉"); await until("同じ言葉を端末で", () => last("other").text === "画面で打った 言葉"); assert.equal(count("other"), others + 2);
 
   // 印の無い返事は、画面にだけ出し、終わりに知らせだけを読む。待っているだけのときは黙っている

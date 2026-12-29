@@ -49,6 +49,7 @@ dialog h2{font-size:1.1rem;margin:0 0 .6rem}dl{display:flex;flex-wrap:wrap;gap:.
 .dim{color:var(--dim);font-size:.8rem}dialog form{text-align:right}
 small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;color:var(--dim);font-size:.75rem;line-height:1.5;margin-top:.2rem}
 @media(prefers-reduced-motion:reduce){#orb i,.dots i{animation:none!important;transform:none}}
+.me.pasted{max-height:16rem;overflow-y:auto;font-size:.9rem;background:light-dark(#e6ebf5,#28303f)}.me.pasted::before{content:"貼り付け";display:block;margin-bottom:.2rem;font-size:.75rem;color:var(--dim)}
 #who{display:flex;flex-wrap:wrap;gap:.4rem;max-height:30vh;overflow-y:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}#who[hidden]{display:none}
 #who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}.group{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;min-width:0}.group+.group{margin-left:.5rem;padding-left:.9rem;border-left:1px solid var(--line)}
 .host{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0;margin-left:.5rem;padding:.2rem .6rem;border-radius:.8rem;background:color-mix(in srgb,var(--line) 45%,transparent)}.host>b{font-size:.8rem}.host.down:not(:has(button)){opacity:.7}.host small{margin:0}
@@ -365,7 +366,7 @@ const got = {
   noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
-  other: (m) => { busy = true; add(m.note ? "note" : "me", m.text); rest(); }, // 端末やほかの画面で入力した言葉。話している途中の文字は消さない
+  other: (m) => { busy = true; add(m.note ? "note" : m.pasted ? "me pasted" : "me", m.text); rest(); }, // 端末やほかの画面で入力した言葉。話している途中の文字は消さない
   sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); for (const x of m.pastes ?? []) put(pasted(x), p); if (m.queued && !note) waitTurn(p); rest(); },
   spend: showSpend,
   line: (m) => { $("line").textContent = m.text; follow(); },
@@ -505,7 +506,7 @@ function lay(items) {
     reply = shown = null;
     if (x.note) add("note", x.note);
     else if (x.ai) for (const y of x.ai) { if (typeof y === "string") sentence(y); else show(y.show, y.code, y.main); }
-    else { const p = add("me", x.me); for (const y of x.pastes) put(pasted(y), p); }
+    else { const p = add(x.pasted ? "me pasted" : "me", x.me); for (const y of x.pastes) put(pasted(y), p); }
   }
   add("note", "ここまでが前の会話"); $("log").scrollTop = $("log").scrollHeight;
 }

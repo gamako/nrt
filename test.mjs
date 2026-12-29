@@ -96,6 +96,9 @@ test("会話の記録を、画面に出す発言に直す", () => {
   assert.deepEqual(history(j), [{ me: "これ見て", files: ["/p/1.png"] }, { ai: ["見ました。直せそうです。", { show: "補足", code: false }] },
     { me: "続けて", files: [] }, { ai: [{ show: "**はい**", code: false, main: true }] }, { me: "打った [画像 a]", files: [] }, { me: "", files: ["/p/1798534199390.png"] }]);
   assert.equal(history(j, 2).length, 2);
+  const one = (content) => history(JSON.stringify({ type: "user", message: { content } })), wrap = (x) => `<pasted_content id="1a">\n${x}\n</pasted_content id="1a">`;
+  assert.deepEqual(one("これを見て\n" + wrap("<b>一</b>\n二") + "\nどう？"), [{ me: "これを見て", files: [] }, { me: "<b>一</b>\n二", files: [], pasted: true }, { me: "どう？", files: [] }]);
+  assert.deepEqual(one("\n\n" + wrap("x")), [{ me: "x", files: [], pasted: true }]);
 });
 test("送り先は一番内側の道具。環境変数だけでは決めない", () => {
   const env = { HERDR_PANE_ID: "w1:p1", TMUX_PANE: "%3" };

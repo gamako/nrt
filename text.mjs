@@ -132,7 +132,7 @@ export function summary(rows, { session, boot, now }) {
   };
 }
 /** Claude Code の会話の記録（JSONL）を、画面に出す順の発言に直す。形が変わって読めない行は飛ばす。
-    話した側は { me, files }、Claude は { ai }（Reader が分けた形） */
+    話した側は { me, files }（端末に貼り付けたものは pasted も）、Claude は { ai }（Reader が分けた形） */
 export function history(jsonl, max = 120) {
   const out = []; let quiet = false;
   for (const line of jsonl.split("\n")) {
@@ -140,12 +140,16 @@ export function history(jsonl, max = 120) {
     let r; try { r = JSON.parse(line); } catch { continue; }
     if (r.isSidechain || r.isMeta || r.isCompactSummary) continue;
     const c = r.type === "attachment" ? (r.attachment?.type === "queued_command" ? r.attachment.prompt : null) : r.message?.content;
-    const raw = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
-    const text = raw.replace(/<pasted_content\b[^>]*>\n?([^]*?)\n?<\/pasted_content\b[^>]*>/g, "$1").trim(); // 端末に貼り付けたもの
+    const text = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
     if (!text) continue;
     if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet || !spokenAny.test(text)).map((x) => (typeof x === "string" ? shown(x) : x)) }); continue; }
-    if (/^(<(?!pasted_content\b)|\[SYSTEM|\[Request interrupted)/.test(raw)) continue; // コマンドや仕組みからの知らせ
+    if (/^(<(?!pasted_content\b)|\[SYSTEM|\[Request interrupted)/.test(text)) continue; // コマンドや仕組みからの知らせ
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
+    // 端末に貼り付けたものは、打った言葉と分ける
+    if (text.includes("<pasted_content")) {
+      text.split(/<pasted_content\b[^>]*>\n?([^]*?)\n?<\/pasted_content\b[^>]*>/).forEach((x, i) => { if (x.trim()) out.push({ me: x.trim(), files: [], ...(i % 2 && { pasted: true }) }); });
+      continue;
+    }
     const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
     if (tag) quiet = tag.includes("・読み上げなし");
     const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章|ファイル) ([^\]]+)\]/g, (all, path) => (tag || /\/\d{13,}[.-][^/]*$/.test(path) ? (files.push(path), "") : all));
