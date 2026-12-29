@@ -98,8 +98,11 @@ const tellList = () => tell({ type: "list", ...listing() });
 /** 選んでいる相手の会話を読んでから、画面に出す */
 async function settle(message, read = true) {
   const s = current, mine = ++settling; settled = false;
-  const items = s && read ? await past(s) : undefined;
-  if (mine !== settling) return; // 読んでいる間に、相手か画面が替わった
+  let items;
+  for (let i = 0, n; s && read && i < 3 && n !== s.said; i++) { // 読んでいる間に発言が終わったら、それも入るように読み直す
+    n = s.said; items = await past(s);
+    if (mine !== settling) return; // 読んでいる間に、相手か画面が替わった
+  }
   settled = true; tell({ ...message, items }); tellCurrent();
 }
 let lost = null; // 選んでいたのに、機械との接続が切れた相手。つなぎ直したら選び直す

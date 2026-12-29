@@ -9,7 +9,7 @@ import { Sessions, note } from "./sessions.mjs";
 import { HELLO, VERSION, lines, send } from "./wire.mjs";
 
 process.umask(0o077);
-const base = homedir() + "/.local/state/nrt", plainDir = base + "/plain", serverFile = plainDir + "/server", socketFile = base + "/relay.sock";
+const base = homedir() + "/.local/state/nrt", plainDir = base + "/plain", serverFile = plainDir + "/server", socketFile = `${base}/relay-${process.pid}.sock`;
 const pasteDir = homedir() + "/.cache/nrt/pastes", PASTE = /^\d+\.(png|jpeg|gif|webp|txt)$/;
 const key = randomBytes(24).toString("base64url"), pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${key}"\n`;
 const sessions = new Sessions(base + "/none", plainDir); // nrt claude で起動したものは扱わない
@@ -31,6 +31,9 @@ setInterval(() => { if (Date.now() - beat > 30000) leave(); }, 1000);
 
 function scan() {
   if (leaving) return;
+  // ほぼ同時に始まった別の中継に送り先を書き換えられたら、譲る（フックは後のほうに届く）
+  let now = ""; try { now = readFileSync(serverFile, "utf8"); } catch { /* 消された */ }
+  if (now !== pointer) { out({ t: "bye", why: "向こうで別の nrt が動き始めました" }); return leave(3); }
   const { added, removed } = sessions.scan();
   for (const s of removed) out({ t: "removed", c: s.client });
   for (const s of added) out({ t: "added", c: s.client, cwd: s.cwd, born: s.born, kind: s.terminal.kind, name: s.terminal.name });
@@ -72,6 +75,7 @@ const server = http.createServer(async (req, res) => {
     if (!h.hook_event_name) return end(Date.now() - beat < 15000 ? 200 : 503); // 許可の前の、生きているかの確認
     if (!sessions.get(c)) scan();
     const s = sessions.get(c); if (!s || leaving) return end(200);
+    if (h.agent_id) return end(200); // サブエージェントの分は扱わない
     note(s, h);
     const n = ++count, answered = ["SessionStart", "UserPromptSubmit", "PermissionRequest"].includes(h.hook_event_name);
     if (answered) { waiting.set(n, res); res.on("close", () => { if (waiting.delete(n)) out({ t: "hookClosed", n }); }); } else end(200);
@@ -85,8 +89,8 @@ try { for (const f of readdirSync(pasteDir)) if (PASTE.test(f) && Date.now() - s
 const answers = (path) => new Promise((ok) => { const c = net.connect(path).on("connect", () => { c.destroy(); ok(true); }).on("error", () => ok(false)); });
 // 動いているものがあれば譲る。返事の無いソケットは、前の中継やサーバーの残り
 let old = ""; try { old = /^unix-socket = "(.*)"$/m.exec(readFileSync(serverFile, "utf8"))?.[1] ?? ""; } catch { /* 無い */ }
-if ((old && await answers(old)) || await answers(socketFile)) { process.stdout.write(`${HELLO}busy\n`); process.exit(3); }
-rmSync(socketFile, { force: true });
+if (old && await answers(old)) { process.stdout.write(`${HELLO}busy\n`); process.exit(3); }
+for (const f of readdirSync(base)) if (/^relay-\d+\.sock$/.test(f) && !await answers(`${base}/${f}`)) rmSync(`${base}/${f}`, { force: true });
 server.on("error", (e) => { console.error(e.message); process.exit(1); }).listen(socketFile, () => {
   mine = statSync(socketFile).ino; writeFileSync(serverFile, pointer);
   process.stdout.write(`${HELLO}${VERSION}\n`); out({ t: "hello", pasteDir });

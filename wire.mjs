@@ -5,7 +5,7 @@ const MAX = 30e6;
 export function lines(stream, use, tooLong) {
   let parts = [], size = 0;
   stream.on("data", (c) => {
-    for (let at; (at = c.indexOf(10)) >= 0; c = c.subarray(at + 1)) { const line = Buffer.concat([...parts, c.subarray(0, at)]).toString("utf8"); parts = []; size = 0; use(line); }
+    for (let at; (at = c.indexOf(10)) >= 0; c = c.subarray(at + 1)) { if (size + at > MAX) { parts = []; size = 0; return tooLong(); } const line = Buffer.concat([...parts, c.subarray(0, at)]).toString("utf8"); parts = []; size = 0; use(line); }
     parts.push(c); size += c.length;
     if (size > MAX) { parts = []; size = 0; tooLong(); }
   });

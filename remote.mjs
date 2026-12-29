@@ -11,11 +11,28 @@ import { HELLO, VERSION, lines, send } from "./wire.mjs";
 const file = process.env.NRT_REMOTES || homedir() + "/.config/nrt/remotes.json";
 const FIRST = Number(process.env.NRT_REMOTE_WAIT || 5000); // 切れてから、つなぎ直すまでの初めの間隔（ミリ秒）
 const read = () => { try { return JSON.parse(readFileSync(file, "utf8")); } catch (e) { if (e.code === "ENOENT") return {}; throw e; } };
-const okName = (s) => /^[^\s:/]{1,30}$/.test(s), okPlace = (s) => /^[^-\s]\S*$/.test(s); // 「-」で始まると、ssh のオプションとして読まれる
+const okName = (s) => /^[\p{L}\p{N}._-]{1,30}$/u.test(s), okPlace = (s) => /^[^-\s]\S*$/.test(s); // 「-」で始まると、ssh のオプションとして読まれる
 const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 // ssh で直接実行すると PATH が短いので、ログインシェルを通す。シェルの種類によらないように、中身は sh に渡す
 const START = `exec sh -c ${quote(`exec "\${SHELL:-/bin/sh}" -lc ${quote(`exec sh -c ${quote(`PATH="$PATH:$HOME/.local/bin"; for x in nrt node ps curl; do command -v $x >/dev/null 2>&1 || { echo "${HELLO}missing $x"; exit 127; }; done; exec nrt relay`)}`)}`)}`;
 const UNSURE = "機械との接続が切れました。届いたか分かりません。端末を確かめてください";
+
+// 向こうから届くものは信用しない。形の違うものは捨てる（手元のサーバーごと落ちないように）
+const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+const TEXTS = ["hook_event_name", "session_id", "transcript_path", "agent_id", "message_id", "delta", "last_assistant_message", "prompt", "source", "notification_type", "tool_name", "cwd", "permission_mode"];
+function cleanHook(h) {
+  const out = { final: h.final === true, tool_input: isObject(h.tool_input) ? h.tool_input : {} };
+  for (const k of TEXTS) if (typeof h[k] === "string") out[k] = h[k];
+  if (Number.isInteger(h.index)) out.index = h.index;
+  return out;
+}
+function cleanPast(list) {
+  return (Array.isArray(list) ? list : []).filter(isObject).map((x) => {
+    if (typeof x.note === "string") return { note: x.note };
+    if (Array.isArray(x.ai)) return { ai: x.ai.filter((y) => typeof y === "string" || (isObject(y) && typeof y.show === "string")).map((y) => (typeof y === "string" ? y : { show: y.show, code: !!y.code, main: !!y.main })) };
+    return { me: String(x.me ?? ""), files: (Array.isArray(x.files) ? x.files : []).filter((f) => typeof f === "string") };
+  });
+}
 
 /** 別の機械で動いている Claude Code。端末と会話の記録は、中継に頼んで触る */
 class Remote extends State {
@@ -24,7 +41,7 @@ class Remote extends State {
     super(); const ask = (act, ...a) => host.call(m.c, act, a);
     Object.assign(this, { host: host.name, client: `${host.name}:${m.c}`, cwd: String(m.cwd), born: String(m.born), pasteDir: host.pasteDir });
     this.terminal = { kind: m.kind, name: String(m.name), blocked: () => ask("blocked"), working: () => ask("working").catch(() => false), prompt: (text) => ask("prompt", text), keys: (...k) => ask("keys", ...k) };
-    this.past = async () => { const r = await ask("past"); return Array.isArray(r) ? r : []; };
+    this.past = async () => cleanPast(await ask("past"));
     this.paste = async (name, bytes) => String(await ask("paste", name, bytes.toString("base64")));
   }
 }
@@ -35,12 +52,12 @@ class Host {
   connect() {
     if (this.closed) return;
     let ready = false, told = "", why = ""; this.seen = Date.now();
-    const p = this.ssh = spawn(process.env.NRT_SSH || "ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", "-o", "ClearAllForwardings=yes", "--", this.place, START], { stdio: ["pipe", "pipe", "pipe"] });
+    const p = this.ssh = spawn(process.env.NRT_SSH || "ssh", ["-T", "-a", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", "-o", "ClearAllForwardings=yes", "--", this.place, START], { stdio: ["pipe", "pipe", "pipe"] });
     p.stdin.on("error", () => {}); p.stderr.on("data", (c) => { told = (told + c).slice(-2000); });
     const beat = setInterval(() => { if (ready) send(p.stdin, { t: "beat" }); if (Date.now() - this.seen > 35000) p.kill("SIGKILL"); }, 10000);
     lines(p.stdout, (l) => {
       this.seen = Date.now();
-      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (this.ssh === p) this.take(m); return; }
+      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") why = String(m.why).slice(0, 200); if (this.ssh === p && isObject(m)) this.take(m); return; }
       if (!l.startsWith(HELLO)) return;
       const x = l.slice(HELLO.length).trim();
       if (x === String(VERSION)) { ready = true; return; }
@@ -77,9 +94,9 @@ class Host {
     if (m.t === "removed") { const s = this.list.get(m.c); this.list.delete(m.c); if (s) this.use.removed([s], false); }
     if (m.t === "result") { const c = this.calls.get(m.n); this.calls.delete(m.n); if (m.e != null) c?.no(new Error(String(m.e))); else c?.ok(m.v); }
     if (m.t === "hookClosed") { this.hooks.get(m.n)?.(); this.hooks.delete(m.n); }
-    if (m.t === "hook" && this.list.has(m.c) && m.h) {
+    if (m.t === "hook" && this.list.has(m.c) && isObject(m.h)) {
       const p = this.ssh; this.hooks.set(m.n, null);
-      this.use.hook(m.h, `${this.name}:${m.c}`, (f) => { this.hooks.set(m.n, f); }).catch((e) => { this.use.log("remote hook", e.message); }).then((v) => { this.hooks.delete(m.n); send(p.stdin, { t: "reply", n: m.n, v }); });
+      this.use.hook(cleanHook(m.h), `${this.name}:${m.c}`, (f) => { this.hooks.set(m.n, f); }).catch((e) => { this.use.log("remote hook", e.message); }).then((v) => { this.hooks.delete(m.n); send(p.stdin, { t: "reply", n: m.n, v }); });
     }
   }
   close() { this.closed = true; clearTimeout(this.timer); this.ssh.stdin.end(); this.ssh.kill(); }
@@ -108,7 +125,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const save = () => { mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file + ".new", JSON.stringify(all, null, 1) + "\n", { mode: 0o600 }); renameSync(file + ".new", file); };
   const stop = (t) => { console.error(t); process.exit(1); };
   if (what === "add") {
-    if (!okName(name ?? "") || !okPlace(place ?? "")) stop("使い方: nrt remote add 名前 接続先（名前に空白・「:」・「/」は使えません。接続先は ssh に渡す名前）");
+    if (!okName(name ?? "") || !okPlace(place ?? "")) stop("使い方: nrt remote add 名前 接続先（名前に使えるのは、文字・数字と「.」「_」「-」。接続先は ssh に渡す名前）");
     all[name] = place; save(); console.log(`登録しました: ${name}（${place}）。様子は nrt status で見られます`);
   } else if (what === "remove") {
     if (!Object.hasOwn(all, name ?? "")) stop("その名前の登録はありません");

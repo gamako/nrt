@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { natural, setup, until } from "./testkit.mjs";
+import { natural, setup, sleep, until } from "./testkit.mjs";
 
 test("別の機械の claude と話し、切れたら端末に任せ、つなぎ直す", async (t) => {
   const { dir, kids, typed, start, claude, base, browser, post, up, got, connect, last, item, pick, say } = await setup(t);
@@ -13,7 +13,12 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   mkdirSync(far + "/bin", { recursive: true }); symlinkSync(nrt, far + "/bin/nrt"); mkdirSync(dir + "/.config/nrt", { recursive: true });
   // 偽の ssh。終わると、向こうの入力が閉じる
   writeFileSync(dir + "/ssh", `#!${process.execPath}
-    const fs = require("fs"), a = process.argv.slice(2); console.log("ようこそ"); fs.appendFileSync("${dir}/calls", JSON.stringify(a.slice(a.indexOf("--"), -1)) + "\\n");
+    const fs = require("fs"), a = process.argv.slice(2);
+    if (a.at(-2) === "evil") { // 壊れたものを送ってくる機械
+      const o = (m) => console.log(JSON.stringify(m)); console.log("nrt-relay:1"); o(null); o([1]); o({ t: "hello" }); o({ t: "added", c: "p1", cwd: null, kind: "tmux" }); o({ t: "added", c: "x:1", kind: "tmux" });
+      o({ t: "hook", n: 1, c: "p1", h: { hook_event_name: "MessageDisplay", message_id: "m", index: 5, delta: { a: 1 } } }); o({ t: "hook", n: 2, c: "p1", h: null }); o({ t: "result", n: 99 });
+      require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.t === "call") o({ t: "result", n: m.n, v: [null, 3, { ai: [null, { show: 1 }] }, { me: {}, files: [null] }] }); }).on("close", () => process.exit()); return;
+    } console.log("ようこそ"); fs.appendFileSync("${dir}/calls", JSON.stringify(a.slice(a.indexOf("--"), -1)) + "\\n");
     const p = require("child_process").spawn("/bin/sh", ["-c", a.at(-1)], { stdio: ["pipe", "pipe", "inherit"], env: { HOME: "${far}", SHELL: "/bin/sh", PATH: "${far}/bin:${dirname(process.execPath)}:/usr/bin:/bin" } });
     process.stdin.pipe(p.stdin); p.stdout.pipe(process.stdout); p.on("exit", (c) => process.exit(c)); fs.writeFileSync("${dir}/link", process.pid + " " + p.pid);`, { mode: 0o755 });
   Object.assign(process.env, { NRT_SSH: dir + "/ssh", NRT_REMOTE_WAIT: "300" });
@@ -56,7 +61,14 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   got.length = 0; const relay = Number(spawnSync("pgrep", ["-P", String(link()[0])], { encoding: "utf8" }).stdout.trim()); process.kill(relay, "SIGKILL");
   await until("切れた知らせ", () => last("gone")?.cut); assert.ok(existsSync(plain + "/server")); await pick("aa");
   await until("つなぎ直す", () => item(me), 9000); assert.equal(item(me).current, false); assert.equal(item("aa").current, true);
+  // 送り先を別の中継に取られたら譲り、その後つなぎ直す
+  writeFileSync(plain + "/server", ""); await until("譲る", () => host()?.up === false); await until("つなぎ直す", () => item(me), 9000);
   const second = spawnSync(nrt, ["relay"], { env: { ...process.env, HOME: far }, encoding: "utf8", input: "" }); assert.match(second.stdout, /^nrt-relay:busy/); // 動いているものは上書きしない
+
+  // 壊れたものが届いても、サーバーは落ちず、ほかの相手と話せる
+  assert.equal(remote("add", "a&b", "x").status, 1); assert.equal(remote("add", "evil", "evil").status, 0);
+  await until("壊れた機械の相手", () => item("evil:p1")); await pick("evil:p1"); await sleep(700);
+  await pick("aa"); await say(2); await until("ほかの相手に届く", () => /%1 .*二つ目です。/.test(typed())); assert.equal(remote("remove", "evil").status, 0);
 
   assert.equal(remote("remove", "box").status, 0); await until("一覧から消える", () => !host() && !item(me)); await until("向こうの片付け", () => !existsSync(plain + "/server"));
   assert.deepEqual(readdirSync(plain), [String(pid)]); server.kill(); assert.ok(kids.length);
