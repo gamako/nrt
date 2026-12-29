@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
+import { holder } from "./wire.mjs";
 import { MacEar, canHear } from "./hear.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -102,11 +103,11 @@ const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `$
 
 // ---- 話す相手。声は、画面で選んだ 1 つだけに届ける
 const plainDir = homedir() + "/.local/state/nrt/plain"; // プラグインのフックは NRT_STATE を知らないので、場所を決めておく
-const sessions = new Sessions(stateDir + "/sessions", plainDir), currentFile = stateDir + "/current";
+const sessions = new Sessions(stateDir + "/sessions", plainDir, { guard: () => { if (!owns()) throw new Error("ほかの機械の画面で使っています"); } }), currentFile = stateDir + "/current";
 let current = null;
 let settled = true, settling = 0; // 選んだ相手の会話を読んでいる間は、その相手の分をまだ出さない（読み終わったら、まとめて出す）
 const tellTo = (s, m) => { if (s === current && settled) tell(m); }; // 選んでいない相手の分は、画面に出さない
-const listing = () => ({ items: sessions.view(current), hosts: hosts.view() });
+const listing = () => ({ items: sessions.view(current), hosts: hosts.view(), away: sessions.yielded });
 const tellList = () => tell({ type: "list", ...listing() });
 /** 選んでいる相手の会話を読んでから、画面に出す */
 async function settle(message, read = true) {
@@ -143,7 +144,7 @@ function rescan() {
   const { added, removed } = sessions.scan();
   changed(added, removed);
 }
-/** cut: 終わったのではなく、機械との接続が切れた */
+/** cut: 終わったのではなく、機械との接続が切れた（true）か、ほかの nrt に譲った（"away"） */
 function changed(added, removed, cut = false) {
   if (!added.length && !removed.length) return;
   for (const s of removed) { s.pending?.done("closed"); log("end", s.client, s.cwd); }
@@ -526,6 +527,21 @@ const isKey = (s, key = webKey) => { const a = Buffer.from(s ?? ""), b = Buffer.
 const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith(cookie + "=") && isKey(c.slice(cookie.length + 1), browserKey));
 // フックと nrt コマンドは、自分だけが開けるソケットで話す。ポートだと、別のプログラムが先に使っていたときに合言葉や会話が渡ってしまう
 const socketFile = stateDir + "/server.sock", serverFile = plainDir + "/server", pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${webKey}"\n`;
+/** フックの送り先が、まだ自分か。ファイルが無いときは、取られてはいない */
+const owns = () => { try { return readFileSync(serverFile, "utf8") === pointer; } catch { return true; } };
+/** フックの送り先を自分にする。ほかの nrt（別の機械の画面の中継など）が使っていたら、それを見て譲ってくれる */
+function own() {
+  writeFileSync(serverFile, pointer, { mode: 0o600 });
+  if (sessions.yielded) log("take back");
+  sessions.yielded = false; rescan(); tellList();
+}
+/** 送り先を取られたら譲る。取った相手がいなくなったら、また自分が使う */
+async function watchOwner() {
+  if (owns() && !sessions.yielded && existsSync(serverFile)) return;
+  if (!await holder(serverFile) || owns()) return own();
+  if (sessions.yielded) return;
+  log("yield"); changed([], sessions.letGo(), "away"); tellList();
+}
 let mine = null; // 自分が作ったソケット。同じ場所に別のサーバーが作り直していたら、消さない
 function quit() {
   hosts.close();
@@ -549,7 +565,7 @@ async function serve(req, res) {
       return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
       if (url.pathname === "/api/ping") return res.writeHead(200).end(`nrt ${process.env.NRT_VERSION ?? ""} ${port}`);
-      if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("") + hosts.view().map((x) => `${x.name}: ${x.up ? "つながっています" : "つながっていません" + (x.why ? "（" + x.why + "）" : "")}\n`).join("")); }
+      if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end((sessions.yielded ? "  この機械の claude は、ほかの機械の画面で使っています\n" : "") + sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("") + hosts.view().map((x) => `${x.name}: ${x.up ? "つながっています" : "つながっていません" + (x.why ? "（" + x.why + "）" : "")}\n`).join("")); }
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
       if (url.pathname === "/icon/rex") { const b = await rexImage(); return b ? res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" }).end(b) : end(404); }
@@ -588,6 +604,11 @@ async function serve(req, res) {
       return r ? res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r)) : res.writeHead(200).end();
     }
     if (url.pathname === "/api/stop") { res.on("finish", quit); return end(204); }
+    if (url.pathname === "/api/take") { // 「こちらで使う」。host が無ければ、この機械の分を取り返す
+      const name = url.searchParams.get("host");
+      if (name == null) own(); else if (!hosts.grab(name)) return end(404);
+      return end(204);
+    }
     if (url.pathname === "/api/select") {
       const s = sessions.get(url.searchParams.get("client"));
       if (!s) return end(404);
@@ -682,8 +703,8 @@ function ready() {
   log(`http://localhost:${port}/`);
   // プラグインのフックに、送り先と合言葉を知らせる（curl の設定ファイルの形）
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });
-  writeFileSync(serverFile, pointer, { mode: 0o600 });
-  rescan();
+  own();
+  (async () => { for (;;) { await sleep(1000); await watchOwner().catch((e) => log("owner", e.message)); } })();
   let last = "", born; try { [last, born] = readFileSync(currentFile, "utf8").split("\n"); } catch { /* まだ選んでいない */ }
   if (born) lost = { client: last, born }; // 別の機械の相手は、つながってから選ぶ
   if (sessions.get(last)) select(sessions.get(last)); // サーバーだけを起動し直したとき

@@ -21,7 +21,7 @@ case ${1:-} in
         echo "入れました。すでに動いている claude では /reload-plugins と打ち、その後に何か 1 つ話しかけると、一覧に出ます"; exit ;;
     remote) shift; exec node "$here/remote.mjs" "$@" ;;
     line) exec sh "$here/line.sh" ;;
-    relay) exec node "$here/relay.mjs" ;; # 別の機械の側で、手元の nrt が ssh から起動する
+    relay) exec node "$here/relay.mjs" "${2:-}" ;; # 別の機械の側で、手元の nrt が ssh から起動する
     uninstall) claude plugin uninstall nrt@nrt; claude plugin marketplace remove nrt; exit ;;
 esac
 export NRT_KEY_FILE=${NRT_KEY_FILE:-$HOME/.config/nrt/vercel-key}

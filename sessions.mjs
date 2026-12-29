@@ -67,6 +67,7 @@ function readPlain(file, pid) {
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 export class Sessions {
   list = new Map();
+  yielded = false;      // 普段どおり起動したものを、ほかの nrt に譲っているか
   skipped = new Map(); // 話せないと分かった登録ファイル → 更新時刻
   constructor(dir, plainDir, { alive = running, plain = readPlain, guard } = {}) { Object.assign(this, { dir, plainDir, alive, plain, guard }); }
   /** 登録ファイルを読み直す。終わったものはファイルも消す。増えたものと減ったものを返す */
@@ -80,7 +81,7 @@ export class Sessions {
       let s; try { s = new Session({ ...JSON.parse(readFileSync(file, "utf8")), client, file }); } catch (e) { if (e.message === "gone") rmSync(file, { force: true }); continue; }
       this.list.set(client, s); added.push(s);
     }
-    let pids = []; try { pids = readdirSync(this.plainDir).filter((f) => /^\d+$/.test(f)).map(Number); } catch { /* プラグインが無い */ }
+    let pids = []; if (!this.yielded) try { pids = readdirSync(this.plainDir).filter((f) => /^\d+$/.test(f)).map(Number); } catch { /* プラグインが無い */ }
     for (const pid of pids) {
       const file = `${this.plainDir}/${pid}`;
       if (!this.alive(pid)) { if (!this.list.has("p" + pid)) rmSync(file, { force: true }); continue; }
@@ -97,6 +98,12 @@ export class Sessions {
       rmSync(s.file, { force: true }); if (!s.plain) rmSync(`${dirname(this.dir)}/input-${s.client}.sock`, { force: true }); // wrap.mjs が消せずに終わったとき
     }
     return { added: added.filter((s) => this.list.has(s.client)), removed };
+  }
+  /** 普段どおり起動したものを手放す。登録ファイルは残すので、yielded を戻せばまた見つかる */
+  letGo() {
+    this.yielded = true; const gone = [...this.list.values()].filter((s) => s.plain && !s.host);
+    for (const s of gone) this.list.delete(s.client);
+    return gone;
   }
   get(client) { return this.list.get(client) ?? null; }
   has(s) { return this.list.get(s?.client) === s && s != null; }

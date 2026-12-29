@@ -15,7 +15,7 @@ const read = () => { try { return JSON.parse(readFileSync(file, "utf8")); } catc
 const okName = (s) => /^[\p{L}\p{N}._-]{1,30}$/u.test(s), okPlace = (s) => /^[^-\s]\S*$/.test(s); // 「-」で始まると、ssh のオプションとして読まれる
 const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 // ssh で直接実行すると PATH が短いので、ログインシェルを通す。シェルの種類によらないように、中身は sh に渡す
-const START = `exec sh -c ${quote(`exec "\${SHELL:-/bin/sh}" -lc ${quote(`exec sh -c ${quote(`PATH="$PATH:$HOME/.local/bin"; for x in nrt node ps curl; do command -v $x >/dev/null 2>&1 || { echo "${HELLO}missing $x"; exit 127; }; done; exec nrt relay`)}`)}`)}`;
+const start = (take) => `exec sh -c ${quote(`exec "\${SHELL:-/bin/sh}" -lc ${quote(`exec sh -c ${quote(`PATH="$PATH:$HOME/.local/bin"; for x in nrt node ps curl; do command -v $x >/dev/null 2>&1 || { echo "${HELLO}missing $x"; exit 127; }; done; exec nrt relay${take ? " take" : ""}`)}`)}`)}`;
 const UNSURE = "機械との接続が切れました。届いたか分かりません。端末を確かめてください";
 
 // 向こうから届くものは信用しない。形の違うものは捨てる（手元のサーバーごと落ちないように）
@@ -52,28 +52,32 @@ class Remote extends State {
 
 class Host {
   list = new Map(); calls = new Map(); hooks = new Map(); up = false; why = "つないでいます"; wait = FIRST; count = 0; closed = false;
+  busy = false;   // 向こうで、ほかの nrt が使っているか
+  taking = false; // 画面で「こちらで使う」を押した。接続が切れても、相手に取り返されるまでは、つなぎ直すときも譲ってもらう
   constructor(name, place, use) { Object.assign(this, { name, place, use }); this.connect(); }
   connect() {
     if (this.closed) return;
-    let ready = false, told = "", why = ""; this.seen = Date.now();
-    const p = this.ssh = spawn(process.env.NRT_SSH || "ssh", ["-T", "-a", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", "-o", "ClearAllForwardings=yes", "--", this.place, START], { stdio: ["pipe", "pipe", "pipe"] });
+    let ready = false, taken = false, told = "", why = ""; this.seen = Date.now();
+    const p = this.ssh = spawn(process.env.NRT_SSH || "ssh", ["-T", "-a", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", "-o", "ClearAllForwardings=yes", "--", this.place, start(this.taking)], { stdio: ["pipe", "pipe", "pipe"] });
     p.stdin.on("error", () => {}); p.stderr.on("data", (c) => { told = (told + c).slice(-2000); });
     const beat = setInterval(() => { if (ready) send(p.stdin, { t: "beat" }); if (Date.now() - this.seen > 35000) p.kill("SIGKILL"); }, 10000);
     lines(p.stdout, (l) => {
       this.seen = Date.now();
-      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") why = text(m.why).slice(0, 200); if (this.ssh === p && isObject(m)) try { this.take(m); } catch (e) { this.use.log("remote", this.name, e.message); } return; }
+      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") { why = text(m.why).slice(0, 200); taken = true; this.taking = false; } if (this.ssh === p && isObject(m)) try { this.take(m); } catch (e) { this.use.log("remote", this.name, e.message); } return; }
       if (!l.startsWith(HELLO)) return;
       const x = l.slice(HELLO.length).trim();
       if (x === String(VERSION)) { ready = true; return; }
-      why = x === "busy" ? "向こうで別の nrt が動いています" : x.startsWith("missing ") ? `向こうに ${x.slice(8)} が見つかりません` : "向こうの nrt と版が合いません。両方を新しくしてください";
+      taken = x === "busy";
+      why = taken ? "向こうで別の nrt が動いています" : x.startsWith("missing ") ? `向こうに ${x.slice(8)} が見つかりません` : "向こうの nrt と版が合いません。両方を新しくしてください";
       p.kill();
     }, () => { why = "届いたものが大きすぎます"; p.kill(); });
     let over = false;
     const end = (e) => {
       if (over) return; over = true; clearInterval(beat);
       why ||= e ? e.message : told.trim().split("\n").pop().slice(0, 200) || "接続が切れました";
-      this.down(why);
-      if (!this.closed) { this.timer = setTimeout(() => this.connect(), this.wait); this.wait = Math.min(this.wait * 2, 60000); }
+      this.busy = taken; this.down(why);
+      if (this.closed) return;
+      this.timer = setTimeout(() => { this.timer = null; this.connect(); }, this.soon ? 0 : this.wait); this.wait = Math.min(this.wait * 2, 60000); this.soon = false;
     };
     p.on("error", end).on("close", () => end());
   }
@@ -82,6 +86,13 @@ class Host {
     for (const c of this.calls.values()) c.no(new Error(UNSURE)); this.calls.clear();
     for (const f of this.hooks.values()) f?.(); this.hooks.clear();
     this.use.log("remote", this.name, why); this.use.removed(gone, true); this.use.state();
+  }
+  /** 向こうのほかの nrt に譲ってもらって、つなぐ */
+  grab() {
+    if (this.up) return;
+    this.taking = true; this.wait = FIRST; this.busy = false; this.why = "つないでいます";
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; this.connect(); } else this.soon = true; // つないでいる途中なら、その結果が出たらすぐ
+    this.use.state();
   }
   call(c, act, a) {
     if (!this.up) return Promise.reject(new Error("機械とつながっていません"));
@@ -92,7 +103,7 @@ class Host {
     });
   }
   take(m) {
-    if (m.t === "hello") { this.pasteDir = text(m.pasteDir); this.up = true; this.why = ""; this.wait = FIRST; this.use.log("remote", this.name, "つながりました"); this.use.state(); }
+    if (m.t === "hello") { this.pasteDir = text(m.pasteDir); this.up = true; this.busy = this.soon = false; this.why = ""; this.wait = FIRST; this.use.log("remote", this.name, "つながりました"); this.use.state(); }
     if (!this.up) return;
     if (m.t === "added" && /^p\d+$/.test(m.c) && Object.hasOwn(KINDS, m.kind) && !this.list.has(m.c)) { const s = new Remote(this, m); this.list.set(m.c, s); this.use.added(s); }
     if (m.t === "removed") { const s = this.list.get(m.c); this.list.delete(m.c); if (s) this.use.removed([s], false); }
@@ -119,7 +130,8 @@ export class Hosts {
     for (const [name, place] of Object.entries(want)) if (!this.map.has(name) && okName(name) && typeof place === "string" && okPlace(place)) this.map.set(name, new Host(name, place, this.use));
     this.use.state();
   }
-  view() { return [...this.map.values()].map(({ name, up, why }) => ({ name, up, why })); }
+  view() { return [...this.map.values()].map(({ name, up, why, busy }) => ({ name, up, why, busy })); }
+  grab(name) { const h = this.map.get(name); h?.grab(); return !!h; }
   close() { for (const h of this.map.values()) h.close(); }
 }
 

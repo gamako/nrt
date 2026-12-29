@@ -1,13 +1,12 @@
 // 別の機械の側で動く中継。手元のサーバーが ssh で起動し、ssh と一緒に終わる。
 // この機械の claude のフックを受けて手元に送り、手元の頼みで文字を打ち込む。判断はすべて手元で行う
 import http from "node:http";
-import net from "node:net";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { Sessions, note } from "./sessions.mjs";
 import { PASTE } from "./text.mjs";
-import { HELLO, VERSION, lines, send } from "./wire.mjs";
+import { HELLO, VERSION, answers, holder, lines, send } from "./wire.mjs";
 
 process.umask(0o077);
 const base = homedir() + "/.local/state/nrt", plainDir = base + "/plain", serverFile = plainDir + "/server", socketFile = `${base}/relay-${process.pid}.sock`;
@@ -89,11 +88,8 @@ const server = http.createServer(async (req, res) => {
 
 mkdirSync(plainDir, { recursive: true });
 try { for (const f of readdirSync(pasteDir)) if (PASTE.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch { /* まだ無い */ }
-/** つないでみて、誰かが答えるか */
-const answers = (path) => new Promise((ok) => { const c = net.connect(path).on("connect", () => { c.destroy(); ok(true); }).on("error", () => ok(false)); });
-// 動いているものがあれば譲る。返事の無いソケットは、前の中継やサーバーの残り
-let old = ""; try { old = /^unix-socket = "(.*)"$/m.exec(readFileSync(serverFile, "utf8"))?.[1] ?? ""; } catch { /* 無い */ }
-if (old && await answers(old)) { process.stdout.write(`${HELLO}busy\n`); process.exit(3); }
+// 動いているものがあれば譲る。返事の無いソケットは、前の中継やサーバーの残り。手元の画面で「こちらで使う」を押したとき（take）は、送り先を書き換えて、相手に譲ってもらう
+if (process.argv[2] !== "take" && await holder(serverFile)) { process.stdout.write(`${HELLO}busy\n`); process.exit(3); }
 for (const f of readdirSync(base)) if (/^relay-\d+\.sock$/.test(f) && !await answers(`${base}/${f}`)) rmSync(`${base}/${f}`, { force: true });
 server.on("error", (e) => { console.error(e.message); process.exit(1); }).listen(socketFile, () => {
   mine = statSync(socketFile).ino; writeFileSync(serverFile, pointer);
