@@ -1,6 +1,7 @@
 // 普段どおり起動した claude を、本物の plugin/hook.sh でつなぐ。端末の道具だけ偽物にする
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Ordered } from "./sessions.mjs";
@@ -10,6 +11,13 @@ test("返事の切れ端を順に並べ直し、欠けた分は待ちすぎな�
   const out = [], o = new Ordered((x) => out.push(x), 20);
   o.push(1, "b"); o.push(0, "a"); assert.deepEqual(out, ["a", "b"]);
   o.push(4, "e"); o.push(3, "d"); assert.equal(out.length, 2); await sleep(60); assert.deepEqual(out, ["a", "b", "d", "e"]);
+});
+
+test("版の番号は、どこも同じ", () => {
+  const here = fileURLToPath(new URL(".", import.meta.url)), of = (f) => JSON.parse(readFileSync(here + f, "utf8")).version;
+  const v = of("package.json"); assert.match(v, /^\d+\.\d+\.\d+$/);
+  assert.equal(of("package-lock.json"), v); assert.equal(of("plugin/.claude-plugin/plugin.json"), v);
+  assert.equal(execFileSync(here + "nrt", ["--version"], { encoding: "utf8" }), `nrt ${v}\n`);
 });
 
 test("普段どおり起動した claude に、後からつなぐ", async (t) => {

@@ -12,6 +12,7 @@ import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+const { version } = JSON.parse(readFileSync(here + "package.json", "utf8"));
 const port = Number(process.env.NRT_PORT || 8790), stateDir = process.env.NRT_STATE || homedir() + "/.local/state/nrt";
 const key = readFileSync(process.env.NRT_KEY_FILE || homedir() + "/.config/nrt/vercel-key", "utf8").trim();
 const voicevox = process.env.NRT_VOICEVOX_URL || "http://127.0.0.1:50021";
@@ -561,7 +562,7 @@ async function serve(req, res) {
         uttering.clear();
         device = res; watching = true; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
-        settle({ type: "ready", client: current?.client ?? null }, current?.missed || !settled);
+        settle({ type: "ready", version, client: current?.client ?? null }, current?.missed || !settled);
         if (current) current.missed = false;
         res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
         return;
