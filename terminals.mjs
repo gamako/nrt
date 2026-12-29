@@ -19,6 +19,9 @@ const ask = (socketPath, body) => new Promise((ok, no) => {
 });
 /** 端末の道具を外から動かすのに要る環境変数だけを残す */
 export const terminalEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => /^(PATH|HOME|USER|SHELL|LANG|LC_ALL|TMPDIR|XDG_\w+|NRT_HC|TMUX\w*|(HERDR|HC|REX)_\w+)$/.test(k)));
+let buffers = 0; // tmux の貼り付けの置き場所は共有なので、送るたびに別の名前にする
+/** プロセスが始まった時刻。番号が使い回されても見分けられる。いなければ空 */
+export const bornAt = (pid) => new Promise((ok) => execFile("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } }, (e, out) => ok(e ? "" : out.trim())));
 const BYTES = { esc: "\x1b", enter: "\r" };
 
 /** env: 自分の場所が入る環境変数。process: 親をたどって見分けるための、道具のサーバーの名前。
@@ -52,7 +55,7 @@ export const KINDS = {
   tmux: {
     env: "TMUX_PANE", process: /^tmux(: server)?$/,
     make: (id, run) => ({
-      paste: async (text) => { const b = "nrt-" + process.pid; await run("tmux", ["load-buffer", "-b", b, "-"], { input: text }); await run("tmux", ["paste-buffer", "-p", "-d", "-b", b, "-t", id]); },
+      paste: async (text) => { const b = `nrt-${process.pid}-${++buffers}`; await run("tmux", ["load-buffer", "-b", b, "-"], { input: text }); await run("tmux", ["paste-buffer", "-p", "-d", "-b", b, "-t", id]); },
       keys: (...k) => run("tmux", ["send-keys", "-t", id, ...k.map((x) => ({ esc: "Escape", enter: "Enter" })[x] ?? x.replace("ctrl+", "C-"))]),
       screen: () => run("tmux", ["capture-pane", "-p", "-t", id]),
     }),
@@ -85,22 +88,28 @@ export function parents(pid) {
 /** 確認の画面が出ているか。出ている間に文字や Enter を送ると、答えたことになってしまう */
 export const isDialog = (screen) => /^\s*[│|]?\s*❯\s*\d+\.\s|Esc to cancel|Enter to (confirm|select)/im.test(screen.trimEnd().split("\n").slice(-25).join("\n"));
 
-/** 送り先。busy は、道具が作業中かどうかを教えてくれないときに使う（フックで知ったもの） */
-export function open({ kind, id }, busy, env = process.env) {
+/** 送り先。busy は、道具が作業中かどうかを教えてくれないときに使う（フックで知ったもの）。
+    check は、そこにいるのがまだ同じ claude かを確かめる（終わった後のシェルや、次の claude に打ち込まないため）。違えば失敗させる */
+export function open({ kind, id }, busy, env = process.env, check = async () => {}) {
   const t = KINDS[kind].make(id, runIn(env), env);
+  let line = Promise.resolve(); // 貼り付けと Enter の間に、ほかの入力を挟まない
+  const inTurn = (f) => { const p = line.then(f); line = p.catch(() => {}); return p; };
   const blocked = async () => (t.status ? (await t.status()) === "blocked" : isDialog(await t.screen()));
   return {
-    name: `${kind} ${id}`, keys: t.keys, blocked,
+    name: `${kind} ${id}`, kind, blocked,
+    keys: (...k) => inTurn(async () => { await check(); await t.keys(...k); }),
     working: () => (t.status ? t.status().then((s) => s === "working", () => false) : Promise.resolve(busy())),
     /** 言葉を渡す。確認の画面が出ているときは渡さず、agent_blocked で失敗する */
-    async prompt(text) {
+    prompt: (text) => inTurn(async () => {
+      await check();
       text = text.replace(/[\p{Cc}]+/gu, " ");
       if (!t.status && await blocked()) throw new Error("agent_blocked");
       if (t.submit) return void await t.submit(text);
       await t.paste(text); await sleep(200); // 貼り付けの処理が終わってから Enter を押す
       if (await blocked()) throw new Error("確認の画面が出たので、Enter を押しませんでした。端末に言葉が残っています");
+      await check();
       await t.keys("enter");
-    },
+    }),
   };
 }
 

@@ -49,7 +49,7 @@ dialog h2{font-size:1.1rem;margin:0 0 .6rem}dl{display:flex;flex-wrap:wrap;gap:.
 small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;color:var(--dim);font-size:.75rem;line-height:1.5;margin-top:.2rem}
 @media(prefers-reduced-motion:reduce){#orb i{animation:none!important;transform:none}}
 #who{display:flex;gap:.4rem;overflow-x:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}#who[hidden]{display:none}
-#who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}#who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
+#who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}#who small{display:inline;margin:0 .45rem 0 0;font-size:.72rem;font-weight:500}#who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
 </style>
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
@@ -240,7 +240,7 @@ function who(items) {
   if (!items.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   $("who").replaceChildren(...items.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
-    b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
+    const tool = make("small"); tool.textContent = x.tool; b.append(tool, x.name + (mark ? "・" + mark : "")); b.title = x.title; b.setAttribute("aria-pressed", x.current);
     b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
   }));
@@ -320,16 +320,16 @@ async function paste(e, data) {
   if (!files.length && !text.trim()) return;
   e.preventDefault();
   if (!on) return add("note", "「声で話す」を押してから貼れます");
-  if (text.trim()) { const r = await post("/api/attach?kind=text", text); if (r && !r.ok) add("bad", "文章を渡せませんでした（20 MB まで）。"); return; } // 表計算などは文章と画像の両方が来るので、文章を使う
-  for (const f of files) { const r = await post("/api/attach", f); if (r && !r.ok) add("bad", r.status === 415 ? "この種類の画像は渡せません（PNG・JPEG・GIF・WebP だけ）。" : "画像を渡せませんでした（20 MB まで）。"); }
+  if (text.trim()) { const r = await post("/api/attach?kind=text&client=" + client, text); if (r && !r.ok) add("bad", "文章を渡せませんでした（20 MB まで）。"); return; } // 表計算などは文章と画像の両方が来るので、文章を使う
+  for (const f of files) { const r = await post("/api/attach?client=" + client, f); if (r && !r.ok) add("bad", r.status === 415 ? "この種類の画像は渡せません（PNG・JPEG・GIF・WebP だけ）。" : "画像を渡せませんでした（20 MB まで）。"); }
 }
 addEventListener("paste", (e) => paste(e, e.clipboardData));
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); paste(e, e.dataTransfer); });
 /** 作業中に話した言葉。順番を待たずに渡すボタンを付ける */
 function waitTurn(p) {
-  const b = document.createElement("button"); b.className = "now"; b.textContent = "順番待ち・今すぐ渡す";
-  b.onclick = async () => { b.disabled = true; const r = await post("/api/now"); if (r && !r.ok) add("bad", "すぐには渡せませんでした。順番が来たら渡ります。"); if (!r?.ok) b.disabled = false; };
+  const to = client, b = document.createElement("button"); b.className = "now"; b.textContent = "順番待ち・今すぐ渡す";
+  b.onclick = async () => { b.disabled = true; const r = await post("/api/now?client=" + to); if (r && !r.ok) add("bad", "すぐには渡せませんでした。順番が来たら渡ります。"); if (!r?.ok) b.disabled = false; };
   put(b, p);
 }
 const unqueue = () => { for (const b of document.querySelectorAll("button.now")) b.remove(); };
@@ -353,7 +353,7 @@ async function loadPast() {
   const empty = () => !$("list").querySelector(".me,.ai");
   if (loading || !empty()) return;
   loading = true;
-  const past = await fetch("/api/history").then((r) => r.json()).catch(() => null);
+  const past = await fetch("/api/history?client=" + (client ?? "")).then((r) => r.json()).catch(() => null);
   loading = false;
   if (!past || !empty() || (client !== undefined && client !== past.client)) return; // 読んでいる間に切り替わった
   client = past.client; lay(past.items);
@@ -413,6 +413,9 @@ function level() {
   $("orb").style.setProperty("--level", Math.min(1.6, 0.8 + Math.sqrt(a.reduce((n, x) => n + x * x, 0) / a.length) * 8).toFixed(2));
   requestAnimationFrame(level);
 }
+/** 話した一区切りを送る。始まりと同じ番号を付けて、話し始めたときの相手に届くようにする */
+let utter = "";
+async function send(blob) { const r = await post("/api/segment?u=" + utter, blob); if (r?.status === 409) add("bad", "つなぎ直した直後だったので、渡せませんでした。もう一度話してください。"); }
 async function openMic() {
   stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   if (!on) { closeMic(); return; }
@@ -420,8 +423,8 @@ async function openMic() {
   mic.port.onmessage = ({ data }) => {
     if (node !== mic) return; // 止めた後に届いた分は使わない
     if (data instanceof ArrayBuffer) return pcm.push(data);
-    if (data.type === "start") { talking = true; pcm = []; cutoff = null; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post("/api/start?reading=" + r); hearing("聞き取り中"); clearTimeout(idle); }
-    else { talking = false; post("/api/segment", new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
+    if (data.type === "start") { talking = true; pcm = []; cutoff = null; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
+    else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
   };
   const source = ctx.createMediaStreamSource(stream);
   source.connect(mic);
@@ -431,7 +434,7 @@ async function openMic() {
 function closeMic() {
   for (const t of stream?.getTracks() ?? []) t.stop();
   mic?.disconnect(); stream = mic = meter = undefined; pcm = [];
-  if (talking) { talking = false; post("/api/segment", new Blob()); } // 「話し中」をサーバーに解かせる
+  if (talking) { talking = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
 }
 /** マイクだけ止める。返事の表示と読み上げは続く */
 $("mute").onclick = async () => {

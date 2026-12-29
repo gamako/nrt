@@ -38,31 +38,30 @@ export NRT_STATE=${NRT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/nrt}
 (umask 077; mkdir -p "$NRT_STATE")
 export NRT_PORT=${NRT_PORT:-8790}
 # 画面を開くための合言葉。初めに 1 回だけ作り、使い回す（ブラウザは一度開けば覚える）
-[ -s "$NRT_STATE/web-key" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr '+/' '-_' >"$NRT_STATE/web-key")
+# 同時に起動しても 1 つに決まるように、書き終えたものを、まだ無いときだけ置く
+[ -s "$NRT_STATE/web-key" ] || (umask 077; new=$NRT_STATE/web-key.$$; head -c 24 /dev/urandom | base64 | tr '+/' '-_' >"$new"; ln "$new" "$NRT_STATE/web-key" 2>/dev/null || true; rm -f "$new")
 NRT_WEB_KEY=$(cat "$NRT_STATE/web-key")
 url="http://localhost:$NRT_PORT/?key=$NRT_WEB_KEY"
 if [ "${1:-}" = url ]; then echo "$url"; exit; fi
 # 合言葉は、ほかの人にも見えるコマンドの引数には書かず、環境変数とファイルで渡す
 export NRT_WEB_KEY
-(umask 077; echo "x-nrt: $NRT_WEB_KEY" >"$NRT_STATE/hook-header")
-# 自分のサーバーなら 200。誰もいなければ 000、合言葉の違うサーバーや別のプログラムなら、それ以外になる
-ask() { curl -s -m 3 -o /dev/null -w '%{http_code}' -H @"$NRT_STATE/hook-header" "$@" || true; }
-api=http://127.0.0.1:$NRT_PORT/api
+(umask 077; echo "x-nrt: $NRT_WEB_KEY" >"$NRT_STATE/hook-header.$$"; mv "$NRT_STATE/hook-header.$$" "$NRT_STATE/hook-header")
+# 自分のサーバーとは、自分だけが開けるソケットで話す。別のプログラムに合言葉を渡さないため、ポートには送らない
+ask() { curl -q -sf -m 3 --noproxy '*' --unix-socket "$NRT_STATE/server.sock" -H @"$NRT_STATE/hook-header" "${@:2}" "http://localhost/api/$1" 2>/dev/null || true; }
+used() { (exec 3<>"/dev/tcp/127.0.0.1/$NRT_PORT") 2>/dev/null; }
+stop() { # 本当に止まるまで待つ
+    ask stop -X POST
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -n "$(ask ping)" ] || return 0; sleep 0.2; done
+    echo "サーバーが止まりません。記録: $NRT_STATE/nrt.log" >&2; exit 1
+}
 if [ "${1:-}" = stop ]; then
-    case $(ask "$api/ping") in
-        200) ask -X POST "$api/stop" >/dev/null; echo "止めました" ;;
-        000) echo "動いていません" ;;
-        *) echo "ポート $NRT_PORT で動いているのは、この nrt のサーバーではありません" >&2; exit 1 ;;
-    esac
+    if [ -n "$(ask ping)" ]; then stop; echo "止めました"; else echo "動いていません"; fi
     exit
 fi
 if [ "${1:-}" = status ]; then
     if claude plugin list 2>/dev/null | grep -q 'nrt@nrt'; then echo "プラグイン: 入っています"; else echo "プラグイン: 入っていません（nrt install で入れます）"; fi
-    case $(ask "$api/ping") in
-        200) echo "サーバー: 動いています（ポート ${NRT_PORT}）"; echo "つながっている claude（* は話す相手）:"; curl -s -m 3 -H @"$NRT_STATE/hook-header" "$api/status" ;;
-        000) echo "サーバー: 動いていません" ;;
-        *) echo "サーバー: ポート $NRT_PORT は別のプログラムが使っています" ;;
-    esac
+    up=$(ask ping)
+    if [ -n "$up" ]; then echo "サーバー: 動いています（ポート ${up##* }）"; echo "つながっている claude（* は話す相手）:"; ask status; else echo "サーバー: 動いていません"; fi
     exit
 fi
 [ -s "$NRT_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
@@ -72,22 +71,17 @@ export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
 # サーバーは 1 つだけ動かし、どの claude からも使う。この端末を閉じても残るように、端末から切り離して起動する。
 # nrt が新しくなっていたら、動いている古いサーバーと入れ替える（つながっている claude は、登録ファイルから元に戻る）
 NRT_VERSION=$(cat "$here"/*.mjs "$here/voice-prompt.md" | cksum | tr ' ' '-'); export NRT_VERSION
-up=$(ask "$api/ping")
-if [ "$up" = 200 ] && [ "$(curl -s -m 3 -H @"$NRT_STATE/hook-header" "$api/ping")" != "nrt $NRT_VERSION" ]; then
-    ask -X POST "$api/stop" >/dev/null
-    for _ in 1 2 3 4 5 6 7 8 9 10; do up=$(ask "$api/ping"); [ "$up" = 200 ] || break; sleep 0.2; done
-    [ "$up" != 000 ] || echo "古い版のサーバーを、新しい版に入れ替えました"
+want="nrt $NRT_VERSION $NRT_PORT"
+up=$(ask ping)
+if [ -n "$up" ] && [ "$up" != "$want" ]; then stop; echo "動いていたサーバーを、新しい版に入れ替えました"; up=; fi
+if [ -z "$up" ]; then
+    if used; then echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1; fi
+    node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
+        require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log"
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do up=$(ask ping); [ -z "$up" ] || break; sleep 0.2; done
+    [ "$up" = "$want" ] || { echo "サーバーを起動できませんでした。記録: $NRT_STATE/nrt.log" >&2; exit 1; }
 fi
-case $up in
-    200) ;;
-    000) node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
-        require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log" ;;
-    *) echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1 ;;
-esac
-if [ "${1:-}" != claude ]; then
-    for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(ask "$api/ping")" = 200 ] && { echo "nrt の画面: $url"; exit; }; sleep 0.2; done
-    echo "サーバーを起動できませんでした。記録: $NRT_STATE/nrt.log" >&2; exit 1
-fi
+if [ "${1:-}" != claude ]; then echo "nrt の画面: $url"; exit; fi
 shift
 # この Claude Code の番号。サーバーは、これでどの相手かを見分ける
 NRT_CLIENT=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n'); export NRT_CLIENT

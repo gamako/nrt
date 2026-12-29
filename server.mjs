@@ -179,17 +179,18 @@ const pastes = new Map(); let pasteId = Date.now(); // 番号 → 場所と種�
 try { for (const f of readdirSync(pasteDir)) if (/^\d+\.(png|jpeg|gif|webp|txt)$/.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`); } catch (e) { log("pastes", e.message); }
 const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text }));
 const tellPastes = () => tell({ type: "pastes", items: listed(current?.attached ?? []) });
-function attach(bytes, isText) {
+function attach(s, bytes, isText) {
   const type = isText ? bytes.length && "txt" : imageType(bytes);
   if (!type) return false;
   const path = `${pasteDir}/${++pasteId}.${type}`;
   writeFileSync(path, bytes, { mode: 0o600 });
-  pastes.set(pasteId, { path, type, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); current.attached.push(pasteId); tellPastes();
+  pastes.set(pasteId, { path, type, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined }); s.attached.push(pasteId); tellPastes();
   return true;
 }
 
 // ---- 聞き取り → 言い終わりの判定 → 入力
-let spoken = null, segment = null; // words を話した時刻と、今の一区切りの始まり
+let spoken = null; // words を話した時刻
+const uttering = new Map(); // 話している一区切り（画面が付けた番号 → 始まりと相手）。終わりが届いたら 1 回だけ使う
 let hearing = false, words = "", segments = [], deadline = 0, addressed = true;
 let to = null; // words を渡す相手。話し始めたときに選んでいた相手で、後から切り替えても変わらない
 /** 渡さなかった言葉。画面で押されたら渡す */
@@ -304,6 +305,12 @@ async function press(id, allow) {
   tellTo(s, { type: "answered", id, text: allow ? "（保留の操作を許可）" : "（保留の操作をやめた）", busy: allow });
   return true;
 }
+/** 会話が変わったら（/clear など）、前の会話の許可は使えなくする */
+function forget(s) {
+  s.pending?.done("closed"); s.approved.clear();
+  for (const id of s.held.keys()) tellTo(s, { type: "answered", id, text: "（会話が変わったので取り消し）" });
+  s.held.clear(); tellList();
+}
 /** 普段どおり起動したものに、声で話すときの説明書を渡す。最初の声のときと、会話が要約された後に渡す */
 function brief(s, h, res) {
   const voice = h.hook_event_name === "UserPromptSubmit" ? /^\[(声|画面)[ \]]/.test(h.prompt ?? "") && s.briefed !== h.session_id : h.source === "compact" && s.briefed === h.session_id;
@@ -319,7 +326,7 @@ async function hook(h, client, res) {
   if (!s) return nothing();
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
   if (h.transcript_path) s.transcript = h.transcript_path;
-  if (h.session_id && h.session_id !== s.session) { s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
+  if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
   if (s.plain && ["SessionStart", "UserPromptSubmit"].includes(h.hook_event_name)) {
     if (h.hook_event_name === "UserPromptSubmit") { s.turn = true; tellList(); }
     return brief(s, h, res);
@@ -403,15 +410,19 @@ function pageUrl() {
   let seen = ""; try { seen = readFileSync(openedFile, "utf8"); } catch { /* まだ開いていない */ }
   return seen === mark ? `http://localhost:${port}/（別のブラウザで開くときは、端末で nrt url）` : `http://localhost:${port}/?key=${webKey}`;
 }
-const isKey = (s) => { const a = Buffer.from(s ?? ""), b = Buffer.from(webKey); return a.length === b.length && timingSafeEqual(a, b); };
-const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith(cookie + "=") && isKey(c.slice(cookie.length + 1)));
-const serverFile = plainDir + "/server", pointer = `url = "http://127.0.0.1:${port}/hook"\nheader = "x-nrt: ${webKey}"\n`;
+// Cookie は同じ機械の別のポートにも送られるので、フックや停止に使う合言葉そのものは入れない
+const browserKey = createHash("sha256").update("browser " + webKey).digest("base64url");
+const isKey = (s, key = webKey) => { const a = Buffer.from(s ?? ""), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
+const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith(cookie + "=") && isKey(c.slice(cookie.length + 1), browserKey));
+// フックと nrt コマンドは、自分だけが開けるソケットで話す。ポートだと、別のプログラムが先に使っていたときに合言葉や会話が渡ってしまう
+const socketFile = stateDir + "/server.sock", serverFile = plainDir + "/server", pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${webKey}"\n`;
 function quit() {
+  rmSync(socketFile, { force: true });
   try { if (readFileSync(serverFile, "utf8") === pointer) rmSync(serverFile); } catch { /* もう無い */ }
   process.exit(0);
 }
 for (const s of ["SIGTERM", "SIGINT"]) process.on(s, quit);
-http.createServer(async (req, res) => {
+async function serve(req, res) {
   const end = (code) => res.writeHead(code).end();
   try {
     // よそのページや、名前をすり替えたページから使わせない
@@ -419,19 +430,19 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     if (req.method === "GET" && url.pathname === "/" && isKey(url.searchParams.get("key"))) {
       writeFileSync(openedFile, mark, { mode: 0o600 });
-      return res.writeHead(303, { location: "/", "set-cookie": `${cookie}=${webKey}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+      return res.writeHead(303, { location: "/", "set-cookie": `${cookie}=${browserKey}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
     }
     // フックと nrt コマンドは合言葉をヘッダーで、ブラウザは Cookie で送る
     if (["/hook", "/api/ping", "/api/stop", "/api/status"].includes(url.pathname) ? !isKey(req.headers["x-nrt"]) : !hasCookie(req))
       return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
-      if (url.pathname === "/api/ping") return res.writeHead(200).end("nrt " + (process.env.NRT_VERSION ?? ""));
+      if (url.pathname === "/api/ping") return res.writeHead(200).end(`nrt ${process.env.NRT_VERSION ?? ""} ${port}`);
       if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("")); }
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
       if (url.pathname === "/api/voices") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ voicevox: await hasVoicevox() }));
       if (url.pathname === "/api/list") { rescan(); return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(sessions.view(current))); }
-      if (url.pathname === "/api/history") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ client: current?.client ?? null, items: current ? past(current) : [] }));
+      if (url.pathname === "/api/history") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(((s) => JSON.stringify({ client: s?.client ?? null, items: s ? past(s) : [] }))(sessions.get(url.searchParams.get("client")) ?? current));
       if (url.pathname === "/api/spend") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(spend()));
       if (url.pathname === "/api/audio") {
         const b = audios.get(Number(url.searchParams.get("id")));
@@ -443,7 +454,8 @@ http.createServer(async (req, res) => {
       }
       if (url.pathname === "/api/live") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-        if (device) { tell({ type: "taken" }); device.end(); }
+        if (device) { tell({ type: "taken" }); release(current); device.end(); }
+        uttering.clear();
         device = res; speaking = 0; queue = []; log("device on");
         tell({ type: "ready", client: current?.client ?? null });
         tellCurrent();
@@ -460,11 +472,13 @@ http.createServer(async (req, res) => {
       if (!s) return end(404);
       select(s); return end(204);
     }
+    // 画面の操作は、そのとき画面に出ていた相手（client）に対するもの。後から届いても、今選んでいる相手には向けない
+    const aimed = sessions.get(url.searchParams.get("client"));
     if (url.pathname === "/api/start") {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
       if (!talking()) drop();
       speaking = Date.now();
-      segment = { from: speaking, s: current, reading: texts.get(Number(url.searchParams.get("reading"))) };
+      uttering.set(url.searchParams.get("u"), { from: speaking, s: aimed, reading: texts.get(Number(url.searchParams.get("reading"))) });
       return end(204);
     }
     if (url.pathname === "/api/read") {
@@ -472,7 +486,10 @@ http.createServer(async (req, res) => {
       queue.push(...items);
       return end(items.length ? 204 : 404);
     }
-    if (url.pathname === "/api/attach") return end(!current ? 409 : attach(await body(req, 20e6), url.searchParams.get("kind") === "text") ? 204 : 415);
+    if (url.pathname === "/api/attach") {
+      const bytes = await body(req, 20e6);
+      return end(!sessions.has(aimed) ? 409 : attach(aimed, bytes, url.searchParams.get("kind") === "text") ? 204 : 415);
+    }
     if (url.pathname === "/api/detach") {
       const id = Number(url.searchParams.get("id"));
       if (!current?.attached.includes(id)) return end(404);
@@ -489,7 +506,7 @@ http.createServer(async (req, res) => {
       if (quiet) { epoch++; queue = []; making = null; } // 読み残しは捨てる。画面では読めるので cut は知らせない
       return end(204);
     }
-    if (url.pathname === "/api/now") { if (!current) return end(409); await now(current); return end(204); }
+    if (url.pathname === "/api/now") { if (!aimed) return end(409); await now(aimed); return end(204); }
     if (url.pathname === "/api/answer") return end((await press(Number(url.searchParams.get("id")), url.searchParams.get("allow") === "1")) ? 204 : 404);
     if (url.pathname === "/api/pass") {
       const id = Number(url.searchParams.get("id")), it = ignored.get(id);
@@ -498,15 +515,22 @@ http.createServer(async (req, res) => {
       return await submit(it.s, it.text, it.spoken);
     }
     if (url.pathname === "/api/segment") {
+      const u = url.searchParams.get("u"), began = uttering.get(u); uttering.delete(u);
       const pcm = await body(req, 2e6);
       speaking = 0;
-      if (pcm.length >= 6400 && !segment?.s) tell({ type: "nobody" });
-      else if (pcm.length >= 6400) segments.push({ pcm: pcm.subarray(0, pcm.length & ~1), from: Date.now(), ...segment, to: Date.now() });
+      if (pcm.length < 6400) return end(204);
+      if (!began) return end(409); // 始まりを知らない声（サーバーや画面が入れ替わった）は、誰にも渡さない
+      if (!began.s) tell({ type: "nobody" });
+      else segments.push({ pcm: pcm.subarray(0, pcm.length & ~1), ...began, to: Date.now() });
       return end(204);
     }
     end(404);
   } catch (e) { log("request", e.message); if (!res.headersSent) end(500); }
-}).on("error", (e) => { log("listen", e.message); process.exit(1); }).listen(port, "127.0.0.1", () => {
+}
+const failed = (e) => { log("listen", e.message); process.exit(1); };
+http.createServer(serve).on("error", failed).listen(port, "127.0.0.1", () => {
+  rmSync(socketFile, { force: true }); process.umask(0o077);
+  http.createServer(serve).on("error", failed).listen(socketFile);
   log(`http://localhost:${port}/`);
   // プラグインのフックに、送り先と合言葉を知らせる（curl の設定ファイルの形）
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });

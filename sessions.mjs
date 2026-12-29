@@ -2,7 +2,7 @@
 // 登録ファイルは、nrt claude で起動したものは nrt が（番号.json）、普段どおり起動したものはプラグインのフックが（claude の PID）書く
 import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { choose, open, parents } from "./terminals.mjs";
+import { bornAt, choose, open, parents } from "./terminals.mjs";
 
 export class Session {
   turn = false;        // Claude が作業中か（フックで知る）
@@ -21,7 +21,10 @@ export class Session {
   constructor({ client, cwd, pid, terminal, env, file, plain = false, transcript = "" }) {
     Object.assign(this, { client, cwd, pid, file, plain, transcript });
     const [kind, ...place] = terminal.split(" ");
-    this.terminal = open({ kind, id: place.join(" ") }, () => this.turn, env);
+    this.born = bornAt(pid);
+    this.terminal = open({ kind, id: place.join(" ") }, () => this.turn, env, async () => {
+      const born = await this.born; if (!born || born !== await bornAt(pid)) throw new Error("相手の Claude Code が終わっています");
+    });
   }
 }
 
@@ -70,18 +73,22 @@ export class Sessions {
         const s = new Session(found); this.list.set(s.client, s); added.push(s);
       } catch { continue; }
     }
-    for (const s of this.list.values()) if (!this.alive(s.pid)) { this.list.delete(s.client); rmSync(s.file, { force: true }); removed.push(s); }
+    for (const s of this.list.values()) if (!this.alive(s.pid)) {
+      this.list.delete(s.client); removed.push(s);
+      rmSync(s.file, { force: true }); if (!s.plain) rmSync(`${dirname(this.dir)}/input-${s.client}.sock`, { force: true }); // wrap.mjs が消せずに終わったとき
+    }
     return { added: added.filter((s) => this.list.has(s.client)), removed };
   }
   get(client) { return this.list.get(client) ?? null; }
   has(s) { return this.list.get(s?.client) === s && s != null; }
   /** 許可の確認の番号から、どの相手のものかを探す */
   asking(id) { return [...this.list.values()].find((s) => s.pending?.id === id || s.held.has(id)) ?? null; }
-  /** 画面の一覧。名前はフォルダー名で、同じ名前があれば親のフォルダーも付ける */
+  /** 画面の一覧。端末の道具ごとにまとめる。名前はフォルダー名で、同じ名前があれば親のフォルダーも付ける */
   view(current) {
     const all = [...this.list.values()], same = (s) => all.filter((x) => basename(x.cwd) === basename(s.cwd)).length > 1;
-    return all.map((s) => ({
-      client: s.client, name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd, title: `${s.cwd}（${s.terminal.name}）`,
+    const tool = (s) => ({ herdr: "Herdr", "herdr-core": "Herdr Core", rex: "Rex", tmux: "tmux", wrap: "直接" })[s.terminal.kind];
+    return all.sort((a, b) => tool(a).localeCompare(tool(b))).map((s) => ({
+      client: s.client, tool: tool(s), name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd, title: `${s.cwd}（${s.terminal.name}）`,
       current: s === current, ask: !!s.pending || s.held.size > 0, unread: s.unread, working: s.turn,
     }));
   }

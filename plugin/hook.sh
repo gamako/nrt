@@ -2,6 +2,8 @@
 # 普段どおり起動した claude の出来事を、nrt のサーバーに知らせる。サーバーがいなければ、何も出さずに終わる
 [ -z "${NRT_CLIENT:-}" ] || exit 0 # nrt claude で起動したものは、起動時のフックが知らせる
 dir=$HOME/.local/state/nrt/plain
+# 普段の claude を待たせないように、全体の時間も短く切る（$1 は秒数）。利用者の curl の設定は使わない
+tell() { curl -q -sf -m "$1" --connect-timeout 1 --noproxy '*' -K "$dir/server" -H "x-nrt-pid: $PPID" --data-binary @- 2>/dev/null; }
 if [ "${1:-}" = register ]; then
     # 後からサーバーが起動しても見つけられるように、自分の居場所を残す。親が claude なので、その番号を名前にする
     in=$(cat)
@@ -13,9 +15,13 @@ if [ "${1:-}" = register ]; then
         } >"$dir/.$PPID.new" && mv "$dir/.$PPID.new" "$dir/$PPID"
     ) 2>/dev/null
     [ -r "$dir/server" ] || exit 0
-    printf '%s' "$in" | curl -sf -K "$dir/server" --connect-timeout 1 -H "x-nrt-pid: $PPID" --data-binary @- 2>/dev/null
-else
-    [ -r "$dir/server" ] || exit 0
-    curl -sf -K "$dir/server" --connect-timeout 1 -H "x-nrt-pid: $PPID" --data-binary @- 2>/dev/null
+    printf '%s' "$in" | tell 3
+elif [ -r "$dir/server" ]; then
+    if [ "${1:-}" = wait ]; then
+        # 許可の確認は、画面で答えるまで待つ。その前に、サーバーが固まっていないかを確かめる
+        in=$(cat); echo '{}' | tell 2 && printf '%s' "$in" | tell 85
+    else
+        tell 3
+    fi
 fi
 exit 0

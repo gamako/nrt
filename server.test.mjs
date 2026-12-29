@@ -16,6 +16,13 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await pick("aa"); await say(1, () => pick("bb")); // 話している途中で切り替えても、元の相手に届く
   await until("一つ目", () => /%1 .*一つ目です。[\s\S]*%1 <Enter>/.test(typed())); assert.doesNotMatch(typed(), /%2/);
 
+  // 2 つの話が重なっても、それぞれの相手に届く。始まりを知らない声は、誰にも渡さない
+  await post("/api/start?u=x&client=aa"); await post("/api/start?u=y&client=bb");
+  await post("/api/segment?u=x", Buffer.alloc(8000, 5)); await post("/api/segment?u=y", Buffer.alloc(8000, 6));
+  await until("重なった話", () => /%1 .*重なりの一。/.test(typed()) && /%2 .*重なりの二。/.test(typed()));
+  assert.equal((await post("/api/segment?u=x", Buffer.alloc(8000, 5))).status, 409);
+  assert.equal((await fetch(base + "/hook", { method: "POST", headers: { "x-nrt": browser.cookie.split("=")[1] }, body: "{}" })).status, 401); // 画面用の Cookie では、フックになれない
+
   await pick("aa"); await say(3); await until("考え中", () => last("waiting")); await pick("bb"); await say(2); // つなげずに、別々に届く
   await until("二つ目", () => /%2 .*二つ目です。/.test(typed())); assert.match(typed(), /%1 .*えっと、\n[\s\S]*%2 .*二つ目です。/);
 
@@ -33,6 +40,13 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await pick("aa"); const ask = await until("確認の欄", () => last("ask"));
   assert.equal((await post(`/api/answer?id=${ask.id}&allow=1`)).status, 204);
   assert.equal((await (await asked).json()).hookSpecificOutput.decision.behavior, "allow");
+
+  // 会話が変わったら、前の会話で保留にした許可は使えない
+  await hook("aa", { hook_event_name: "Notification", session_id: "one" });
+  const old = hook("aa", { hook_event_name: "PermissionRequest", session_id: "one", tool_name: "Bash", tool_input: { command: "rm x" }, cwd: "/w/app" });
+  const stale = await until("古い確認", () => got.findLast((m) => m.type === "ask" && m.text === "rm x"));
+  await hook("aa", { hook_event_name: "Notification", session_id: "two" }); assert.equal(await (await old).text(), "");
+  assert.equal((await post(`/api/answer?id=${stale.id}&allow=1`)).status, 404);
 
   disconnect(); server.kill(); await new Promise((ok) => server.on("exit", ok)); // サーバーだけ起動し直しても、一覧と選んだ相手が戻る
   server = start(); await up(); await connect(); await until("元の一覧", () => last("list")?.items.length === 2 && item("aa")?.current);
