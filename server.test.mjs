@@ -1,8 +1,8 @@
 // 2 つの Claude Code との間の、声と返事の行き先を確かめる
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { setup, until } from "./testkit.mjs";
+import { existsSync, writeFileSync } from "node:fs";
+import { setup, sleep, until } from "./testkit.mjs";
 
 test("声は話し始めたときに選んでいた相手に届き、選んでいない相手の返事は印だけになる", async (t) => {
   const { dir, key, typed, start, claude, base, browser, post, hook, up, got, connect, disconnect, last, item, say, pick } = await setup(t);
@@ -56,6 +56,14 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   const stale = await until("古い確認", () => got.findLast((m) => m.type === "ask" && m.text === "rm x"));
   await hook("aa", { hook_event_name: "Notification", session_id: "two" }); assert.equal(await (await old).text(), "");
   assert.equal((await post(`/api/answer?id=${stale.id}&allow=1`)).status, 404);
+
+  // 画面を止めている間の発言は、つないだときに文字だけで出し直す
+  writeFileSync(dir + "/talk", JSON.stringify({ type: "assistant", message: { content: "止めている間の返事です。" } }) + "\n");
+  await connect(); assert.equal(last("ready").items, undefined);
+  disconnect(); await sleep(200);
+  await hook("aa", { hook_event_name: "MessageDisplay", session_id: "two", transcript_path: dir + "/talk", message_id: "z", index: 0, delta: "止めている間の返事です。\n", final: true });
+  await connect(); assert.match(JSON.stringify(last("ready").items), /止めている間の返事です。/); assert.ok(!last("say"));
+  disconnect(); await sleep(200); await connect(); assert.equal(last("ready").items, undefined);
 
   disconnect(); server.kill(); await new Promise((ok) => server.on("exit", ok)); // サーバーだけ起動し直しても、一覧と選んだ相手が戻る
   server = start(); await up(); await connect(); await until("元の一覧", () => last("list")?.items.length === 2 && item("aa")?.current);

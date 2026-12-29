@@ -16,6 +16,8 @@ export class Session {
   live = [];           // 書いている途中の返事のうち、もう届いた分。途中で切り替えたときに出す
   screen = [];         // 画面に出した文と時刻
   attached = [];       // 貼ったもののうち、まだ渡していないもの
+  said = 0;            // 発言が増えるたびに進む数。声を止めている画面が、読み直すかどうかを決める
+  missed = false;      // 選ばれているのに画面がつながっていない間に、発言があったか
   unread = false;      // 選んでいない間に返事が終わったか
   briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
   constructor({ client, cwd, pid, born, terminal, env, file, plain = false, transcript = "" }) {
@@ -90,7 +92,7 @@ export class Sessions {
     const tool = (s) => ({ herdr: "Herdr", "herdr-core": "Herdr Core", rex: "Rex", tmux: "tmux", wrap: "直接" })[s.terminal.kind];
     return all.sort((a, b) => tool(a).localeCompare(tool(b))).map((s) => ({
       client: s.client, tool: tool(s), name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd, title: `${s.cwd}（${s.terminal.name}）`,
-      current: s === current, ask: !!s.pending || s.held.size > 0, unread: s.unread, working: s.turn,
+      current: s === current, ask: !!s.pending || s.held.size > 0, unread: s.unread, working: s.turn, said: s.said,
     }));
   }
 }

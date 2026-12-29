@@ -95,7 +95,7 @@ const tellList = () => tell({ type: "list", items: sessions.view(current) });
 function select(s) {
   if (s === current) return;
   release(current);
-  current = s; s.unread = false;
+  current = s; s.unread = s.missed = false;
   try { writeFileSync(currentFile, s.client, { mode: 0o600 }); } catch (e) { log("current", e.message); }
   epoch++; queue = []; making = null; // 前の相手の読み残しは捨てる
   tell({ type: "switch", client: s.client, items: past(s) });
@@ -335,6 +335,7 @@ async function hook(h, client, res) {
   if (!s) return nothing();
   if (h.agent_id) return nothing(); // サブエージェントの分は扱わない
   if (h.transcript_path) s.transcript = h.transcript_path;
+  if (h.hook_event_name === "UserPromptSubmit" || h.hook_event_name === "Stop" || (h.hook_event_name === "MessageDisplay" && h.final)) { s.said++; if (!device) s.missed = true; }
   if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
   if (s.plain && ["SessionStart", "UserPromptSubmit"].includes(h.hook_event_name)) {
     if (h.hook_event_name === "UserPromptSubmit") { s.turn = true; tellList(); }
@@ -482,7 +483,9 @@ async function serve(req, res) {
         if (device) { tell({ type: "taken" }); release(current); device.end(); }
         uttering.clear();
         device = res; speaking = 0; queue = []; log("device on");
-        tell({ type: "ready", client: current?.client ?? null });
+        // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
+        tell({ type: "ready", client: current?.client ?? null, items: current?.missed ? past(current) : undefined });
+        if (current) current.missed = false;
         tellCurrent();
         res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; words = ""; to = null; log("device off"); } });
         return;

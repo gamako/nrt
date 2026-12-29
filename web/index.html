@@ -265,7 +265,19 @@ function who(items) {
 async function peek() {
   if (on || document.hidden) return;
   const items = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (items && !on) who(items);
+  if (!items || on) return;
+  who(items);
+  const now = items.find((x) => x.current); if (!now) return;
+  const fresh = said && (said.client !== now.client || said.n !== now.said); said = { client: now.client, n: now.said };
+  if (!fresh) return;
+  const past = await fetch("/api/history?client=" + now.client).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (past && !on && past.client === now.client) relay(past);
+}
+let said = null; // 声を止めている間に、画面に出し終えた発言の数
+/** 会話を出し直す。前のほうを読んでいるときは、その場所を動かさない */
+function relay(past) {
+  const log = $("log"), top = log.scrollTop, below = log.scrollHeight - top - log.clientHeight > 80;
+  clear(); client = past.client; lay(past.items); if (below) log.scrollTop = top;
 }
 setInterval(peek, 2000); peek();
 /** 会話の表示を空にする。別の相手の会話を出す前に使う */
@@ -278,7 +290,7 @@ const got = {
   gone: () => { unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", "この Claude Code は終わりました"); },
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
-  ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
+  ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
   noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
@@ -489,7 +501,7 @@ async function start() {
 }
 function stop() {
   on = busy = muted = choosing = false; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
-  live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています"); peek();
+  live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています"); said = null; peek();
 }
 $("go").onclick = () => (on ? stop() : start());
 </script></body></html>
