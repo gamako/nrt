@@ -15,9 +15,9 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   writeFileSync(dir + "/ssh", `#!${process.execPath}
     const fs = require("fs"), a = process.argv.slice(2);
     if (a.at(-2) === "evil") { // 壊れたものを送ってくる機械
-      const o = (m) => console.log(JSON.stringify(m)); console.log("nrt-relay:1"); o(null); o([1]); o({ t: "hello", pasteDir: { toString: 1 } }); o({ t: "added", c: "p1", cwd: null, kind: "tmux" }); o({ t: "added", c: "x:1", kind: "tmux" });
+      const o = (m) => console.log(JSON.stringify(m)); console.log("nrt-relay:2"); o(null); o([1]); o({ t: "hello", pasteDir: { toString: 1 } }); o({ t: "added", c: "p1", cwd: null, kind: "tmux" }); o({ t: "added", c: "x:1", kind: "tmux" });
       o({ t: "hook", n: 1, c: "p1", h: { hook_event_name: "MessageDisplay", message_id: "m", index: 5, delta: { a: 1 } } }); o({ t: "hook", n: 2, c: "p1", h: null }); o({ t: "result", n: 99 }); o({ t: "bye", why: { toString: 1 } });
-      require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.t === "call") o({ t: "result", n: m.n, v: [null, 3, { ai: [null, { show: 1 }] }, { me: {}, files: [null] }] }); }).on("close", () => process.exit()); return;
+      require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.t === "call") o({ t: "result", n: m.n, v: m.act === "select" || [null, 3, { ai: [null, { show: 1 }] }, { me: {}, files: [null] }] }); }).on("close", () => process.exit()); return;
     } console.log("ようこそ"); fs.appendFileSync("${dir}/calls", JSON.stringify(a.slice(a.indexOf("--"), -1)) + "\\n");
     const p = require("child_process").spawn("/bin/sh", ["-c", a.at(-1)], { stdio: ["pipe", "pipe", "inherit"], env: { HOME: "${far}", SHELL: "/bin/sh", PATH: "${far}/bin:${dirname(process.execPath)}:/usr/bin:/bin" } });
     process.stdin.pipe(p.stdin); p.stdout.pipe(process.stdout); p.on("exit", (c) => process.exit(c)); fs.writeFileSync("${dir}/link", process.pid + " " + p.pid);`, { mode: 0o755 });

@@ -23,6 +23,8 @@ export class State {
   missed = false;      // 選ばれているのに画面がつながっていない間に、発言があったか
   line = "";           // ステータスラインの文字
   unread = false;      // 選んでいない間に返事が終わったか
+  elsewhere = false;   // ほかの画面で選ばれているか。声を届けられるのは、選んでいる 1 つの画面だけ
+  guest = null;        // この機械の相手を選んでいる、別の機械の nrt（server.mjs の客）
   briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
 }
 /** この機械で動いている Claude Code */
@@ -67,7 +69,6 @@ function readPlain(file, pid) {
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 export class Sessions {
   list = new Map();
-  yielded = false;      // 普段どおり起動したものを、ほかの nrt に譲っているか
   skipped = new Map(); // 話せないと分かった登録ファイル → 更新時刻
   constructor(dir, plainDir, { alive = running, plain = readPlain, guard } = {}) { Object.assign(this, { dir, plainDir, alive, plain, guard }); }
   /** 登録ファイルを読み直す。終わったものはファイルも消す。増えたものと減ったものを返す */
@@ -81,7 +82,7 @@ export class Sessions {
       let s; try { s = new Session({ ...JSON.parse(readFileSync(file, "utf8")), client, file }); } catch (e) { if (e.message === "gone") rmSync(file, { force: true }); continue; }
       this.list.set(client, s); added.push(s);
     }
-    let pids = []; if (!this.yielded) try { pids = readdirSync(this.plainDir).filter((f) => /^\d+$/.test(f)).map(Number); } catch { /* プラグインが無い */ }
+    let pids = []; try { pids = readdirSync(this.plainDir).filter((f) => /^\d+$/.test(f)).map(Number); } catch { /* プラグインが無い */ }
     for (const pid of pids) {
       const file = `${this.plainDir}/${pid}`;
       if (!this.alive(pid)) { if (!this.list.has("p" + pid)) rmSync(file, { force: true }); continue; }
@@ -99,12 +100,6 @@ export class Sessions {
     }
     return { added: added.filter((s) => this.list.has(s.client)), removed };
   }
-  /** 普段どおり起動したものを手放す。登録ファイルは残すので、yielded を戻せばまた見つかる */
-  letGo() {
-    this.yielded = true; const gone = [...this.list.values()].filter((s) => s.plain && !s.host);
-    for (const s of gone) this.list.delete(s.client);
-    return gone;
-  }
   get(client) { return this.list.get(client) ?? null; }
   has(s) { return this.list.get(s?.client) === s && s != null; }
   /** 許可の確認の番号から、どの相手のものかを探す */
@@ -115,7 +110,7 @@ export class Sessions {
     const tool = (s) => ({ herdr: "Herdr", "herdr-core": "Herdr Core", rex: "Rex", tmux: "tmux", wrap: "直接" })[s.terminal.kind];
     return all.sort((a, b) => (a.host ?? "").localeCompare(b.host ?? "") || tool(a).localeCompare(tool(b))).map((s) => ({
       client: s.client, host: s.host, tool: tool(s), name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd, title: `${s.host ? s.host + ": " : ""}${s.cwd}（${s.terminal.name}）`,
-      current: s === current, ask: !!s.pending || s.held.size > 0, unread: s.unread, working: s.turn, said: s.said,
+      current: s === current, elsewhere: s.elsewhere, ask: !!s.pending || s.held.size > 0, unread: s.unread, working: s.turn, said: s.said,
     }));
   }
 }

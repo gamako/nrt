@@ -1,46 +1,99 @@
-// 1 つの機械の claude を、その機械の nrt と、別の機械の nrt が、ボタンで譲り合う。ssh だけを偽物に替える
+// 1 つの機械の claude を、その機械の nrt と、別の機械の nrt が、1 つずつ選んで一緒に使う。ssh だけを偽物に替える
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { natural, setup, sleep, until } from "./testkit.mjs";
 
-test("別の機械の nrt と、ボタンで譲り合う", async (t) => {
+test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t) => {
   const near = await setup(t), far = await setup(t), nrt = fileURLToPath(new URL("nrt", import.meta.url)), { dir } = near;
   symlinkSync(nrt, far.dir + "/bin/nrt"); mkdirSync(dir + "/.config/nrt", { recursive: true }); writeFileSync(dir + "/.config/nrt/remotes.json", '{"box":"far"}');
   writeFileSync(dir + "/ssh", `#!${process.execPath}
     const p = require("child_process").spawn("/bin/sh", ["-c", process.argv.at(-1)], { stdio: ["pipe", "pipe", "inherit"], env: { HOME: "${far.dir}", SHELL: "/bin/sh", PATH: "${far.dir}/bin:${dirname(process.execPath)}:/usr/bin:/bin" } });
     process.stdin.pipe(p.stdin); p.stdout.pipe(process.stdout); p.on("exit", (c) => process.exit(c)); require("fs").writeFileSync("${dir}/link", String(process.pid));`, { mode: 0o755 });
   Object.assign(process.env, { NRT_SSH: dir + "/ssh", NRT_REMOTE_WAIT: "300" });
-  const { pid, fire } = await natural(t, far.dir, far.dir, "%9"), me = "p" + pid;
-  await fire({ hook_event_name: "SessionStart", source: "startup" }, "register");
+  const { pid, fire } = await natural(t, far.dir, far.dir, "%9"), me = "p" + pid, second = await natural(t, far.dir, far.dir, "%8"), two = "p" + second.pid;
+  await Promise.all([fire, second.fire].map((f) => f({ hook_event_name: "SessionStart", source: "startup" }, "register")));
+  far.claude("aa", "%1", "own"); // nrt claude で起動したものは、向こうだけのもの
   const server = far.start(); await far.up(); await far.connect(); await until("向こうの相手", () => far.item(me)); await far.pick(me);
   near.start(); await near.up(); await near.connect();
-  const host = () => near.last("list")?.hosts[0], there = () => near.last("list")?.items.find((x) => x.client.startsWith(`box:${me}.`));
+  const host = () => near.last("list")?.hosts[0], there = (c = me) => near.last("list")?.items.find((x) => x.client.startsWith(`box:${c}.`));
+  const take = (w, client) => w.post(`/api/select?take=1&client=${client}`), relayed = () => { try { return readFileSync(far.dir + "/.local/state/nrt/plain/server", "utf8").includes("/relay-"); } catch { return false; } };
 
-  // 押すまでは取らない
-  await until("使用中の印", () => host()?.busy); await sleep(1200); assert.equal(there(), undefined); assert.equal(far.last("list").away, false); assert.ok(far.item(me));
-  assert.equal((await near.post("/api/take?host=none")).status, 404);
+  // どちらの一覧にも全部が並ぶ。向こうが選んでいる相手は、押しただけでは移らない
+  await until("こちらにも並ぶ", () => there()?.elsewhere && there(two)); assert.equal(there(two).elsewhere, false); assert.equal(near.last("list").items.length, 2); assert.equal(host().busy, false);
+  assert.equal((await near.post("/api/select?client=" + there().client)).status, 409); assert.ok(far.item(me).current);
 
-  // こちらで使う。向こうで答えを待っていた許可の確認は、端末に戻る
+  // 1 つだけ選ぶ。もう 1 つは向こうのまま。声と返事は、選んだ画面だけに届く
+  await near.pick(there(two).client); await until("向こうの印", () => far.item(two).elsewhere); assert.ok(far.item(me).current);
+  await near.say(1); await until("こちらの声が届く", () => /一つ目です。/.test(far.typed())); await far.say(2); await until("それぞれに届く", () => /%8 .*一つ目です。/.test(far.typed()) && /%9 .*二つ目です。/.test(far.typed())); assert.doesNotMatch(far.typed(), /%8 .*二つ目|%9 .*一つ目/);
+  const says = (f, id, delta) => f({ hook_event_name: "MessageDisplay", message_id: id, index: 0, delta: delta + "\n", final: true }), heard = (w, x) => w.got.some((m) => m.text === x);
+  await Promise.all([says(second.fire, "m", "こちらへの返事です。"), says(fire, "n", "向こうへの返事です。")]);
+  await until("返事", () => heard(near, "こちらへの返事です。") && heard(far, "向こうへの返事です。")); assert.ok(!heard(far, "こちらへの返事です。") && !heard(near, "向こうへの返事です。"));
+  const spoke = { hook_event_name: "UserPromptSubmit", prompt: "[声 10:00:00〜10:00:01] やって" };
+  assert.match((await second.fire(spoke, "register")).hookSpecificOutput.additionalContext, /読みの辞書は利用者の手元の機械/); assert.doesNotMatch((await fire(spoke, "register")).hookSpecificOutput.additionalContext, /手元の機械/);
+
+  // 許可の確認も、選んだ画面だけに出る
   const ls = { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" }, cwd: far.dir + "/w" };
-  const asked = fire(ls, "wait"); await until("向こうの確認の欄", () => far.last("ask"));
-  await near.post("/api/take?host=box"); await until("こちらに移る", there); assert.equal(await asked, "");
-  await until("向こうは譲る", () => far.last("list").away && !far.item(me)); assert.equal(far.last("gone").cut, "away"); assert.equal(host().busy, false);
-  await near.pick(there().client); await near.say(1); await until("こちらの声が届く", () => /%9 .*一つ目です。/.test(far.typed()));
-  await fire({ hook_event_name: "MessageDisplay", message_id: "m", index: 0, delta: "こちらへの返事です。\n", final: true }); await until("返事", () => near.got.some((m) => m.text === "こちらへの返事です。"));
-  assert.ok(!far.got.some((m) => m.text === "こちらへの返事です。"));
+  let asked = second.fire(ls, "wait"), card = await until("こちらの確認の欄", () => near.last("ask")); assert.equal(far.last("ask"), undefined);
+  await near.post(`/api/answer?id=${card.id}&allow=1`); assert.equal((await asked).hookSpecificOutput.decision.behavior, "allow");
+  asked = fire(ls, "wait"); card = await until("向こうの確認の欄", () => far.last("ask"));
 
-  // 接続が一度切れても、取り返されていなければ、また使う
-  process.kill(Number(readFileSync(dir + "/link", "utf8"))); await until("切れる", () => !host().up); await until("またつながる", () => there()?.current, 9000); await until("向こうはまた譲る", () => far.last("list").away);
+  // 待っている間に移ると、端末の確認画面に戻る。前の相手は離れて空く
+  assert.equal((await take(near, there().client)).status, 204); assert.equal(await asked, ""); await until("移る", () => there().current && far.item(me).elsewhere && !far.item(me).current);
+  assert.equal(far.last("gone").cut, "away"); await until("前の相手は空く", () => !far.item(two).elsewhere); await far.pick(two);
+  // 取られた側が渡しそこねた言葉は、届かない
+  assert.equal((await far.post("/api/type?client=" + me, "だめ")).status, 502); assert.doesNotMatch(far.typed(), /だめ/);
 
-  // 向こうで取り返す。選んでいた相手に戻り、こちらは自動では取らない
-  await far.post("/api/take"); await until("向こうに戻る", () => far.item(me)?.current && !far.last("list").away); await until("こちらは譲る", () => host().busy && !there());
-  await sleep(1200); assert.ok(far.item(me)); assert.equal(there(), undefined);
-  await far.say(2); await until("向こうの声が届く", () => /%9 .*二つ目です。/.test(far.typed()));
+  // 保留にした許可は、保留にした画面に残る。ほかの画面に移っている間は、押しても渡らない。選び直せば渡せる
+  near.got.splice(0, near.got.length - 1); asked = fire(ls, "wait"); card = await until("こちらの確認の欄", () => near.last("ask"));
+  assert.equal((await near.post("/api/type?client=" + there().client, "別の話")).status, 204); assert.equal((await asked).hookSpecificOutput.decision.behavior, "deny");
+  await take(far, me); await until("向こうに移る", () => there().elsewhere); await near.post(`/api/answer?id=${card.id}&allow=1`); assert.doesNotMatch(far.typed(), /保留にしていた操作/);
+  await take(near, there().client); await near.post(`/api/answer?id=${card.id}&allow=1`); await until("許可が渡る", () => /%9 \[画面\] 保留にしていた操作/.test(far.typed()));
+  assert.equal((await fire(ls, "wait")).hookSpecificOutput.decision.behavior, "allow");
 
-  // 向こうのサーバーが終われば、押さなくてもつながる
-  server.kill(); await until("押さなくてもつながる", there, 9000); assert.equal(host().busy, false);
+  // こちらの許可待ちの間に、向こうが取り返す
+  near.got.splice(0, near.got.length - 1); asked = fire(ls, "wait"); await until("こちらの確認の欄", () => near.last("ask"));
+  await take(far, me); assert.equal(await asked, ""); await until("向こうに戻る", () => far.item(me).current && there().elsewhere && !there().current);
+  assert.equal((await near.post("/api/type?client=" + there().client, "だめ")).status, 502);
+
+  // ほぼ同時に選んでも、1 つに決まり、両方の見え方が合う
+  for (let i = 0; i < 12; i++) {
+    await Promise.all(i % 2 ? [take(near, there().client), take(far, me)] : [take(far, me), take(near, there().client)]);
+    await until("1 つに決まる", () => !!there().current !== !!far.item(me).current && !!there().elsewhere === !!far.item(me).current && !!far.item(me).elsewhere === !!there().current);
+    await take(far, two); await until("いったん離れる", () => far.item(two).current);
+  }
+  // 続けて別の相手を選んでも、最後のものだけを持つ
+  await take(far, "aa"); await Promise.all([take(near, there().client), take(near, there(two).client)]); await until("最後の相手", () => there(two).current && !there().current && far.item(two).elsewhere && !far.item(me).elsewhere);
+
+  // 切れたら空く。向こうは自動では選ばず、こちらはつなぎ直して選び直す
+  const cut = () => process.kill(Number(readFileSync(dir + "/link", "utf8")));
+  cut(); await until("切れて空く", () => !far.item(two).elsewhere); assert.equal(far.item(two).current, false); await until("選び直す", () => there(two)?.current, 9000);
+  // 切れている間に向こうが選んだら、取り返さない
+  cut(); await until("切れて空く", () => !far.item(two).elsewhere); await far.pick(two); await until("つながる", () => there(two), 9000); await sleep(300); assert.equal(there(two).current, false); assert.equal(there(two).elsewhere, true);
+
+  // 客が黙り込んでも、普段の claude を長く待たせない
+  const [, inner] = [0, spawnSync("pgrep", ["-P", readFileSync(dir + "/link", "utf8")], { encoding: "utf8" }).stdout.trim()]; process.kill(Number(inner), "SIGSTOP");
+  const from = Date.now(); await fire({ hook_event_name: "UserPromptSubmit", prompt: "端末から" }, "register"); assert.equal(await fire(ls, "wait"), ""); assert.ok(Date.now() - from < 6000); process.kill(Number(inner), "SIGCONT");
+
+  // 向こうのサーバーが終われば、中継が直接受ける。また起動すれば、客に戻る
+  server.kill(); await until("直接つながる", () => there()?.elsewhere === false && relayed(), 9000); await near.pick(there().client);
+  await says(fire, "o", "直接の返事です。"); await until("返事", () => heard(near, "直接の返事です。"));
+  far.disconnect(); far.start(); await far.up(); await far.connect(); await until("客に戻って、選び直す", () => there()?.current && far.item(me)?.elsewhere, 9000); assert.ok(!relayed());
+
+  assert.equal((await near.post("/api/take?host=none")).status, 404);
+});
+
+test("中継同士は、ボタンでまとめて譲り合う", async (t) => {
+  const { dir } = await setup(t), relay = (...a) => { const p = spawn(process.execPath, [fileURLToPath(new URL("relay.mjs", import.meta.url)), ...a], { env: { ...process.env, HOME: dir }, stdio: ["pipe", "pipe", "inherit"] }); p.out = ""; p.stdout.on("data", (c) => { p.out += c; }); t.after(() => p.kill()); return p; };
+  const first = relay(); await until("つながる", () => first.out.includes('"hello"'));
+  const second = relay(); await until("使用中", () => second.out === "nrt-relay:busy\n");
+  const third = relay("take"); await until("取る", () => third.out.includes('"hello"')); await until("譲る", () => first.out.includes('"bye"')); await until("終わる", () => first.exitCode === 3);
+  // 客を受けられない古いサーバーには、つながない
+  third.kill(); await until("片付け", () => !existsSync(dir + "/.local/state/nrt/plain/server"));
+  const old = http.createServer((q, r) => r.writeHead(403).end()).listen(dir + "/old.sock"); t.after(() => old.close()); writeFileSync(dir + "/.local/state/nrt/plain/server", `unix-socket = "${dir}/old.sock"\nheader = "x-nrt: k"\n`);
+  const fourth = relay("take"); await until("版が合わない", () => fourth.out === "nrt-relay:old\n");
 });

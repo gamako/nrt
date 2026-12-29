@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
-import { holder } from "./wire.mjs";
+import { Far, sweep } from "./far.mjs";
+import { holder, lines, send } from "./wire.mjs";
 import { MacEar, canHear } from "./hear.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -103,11 +104,11 @@ const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `$
 
 // ---- 話す相手。声は、画面で選んだ 1 つだけに届ける
 const plainDir = homedir() + "/.local/state/nrt/plain"; // プラグインのフックは NRT_STATE を知らないので、場所を決めておく
-const sessions = new Sessions(stateDir + "/sessions", plainDir, { guard: () => { if (!owns()) throw new Error("ほかの機械の画面で使っています"); } }), currentFile = stateDir + "/current";
+const sessions = new Sessions(stateDir + "/sessions", plainDir, { guard: () => { if (!owns()) throw new Error("この機械の claude を、別の nrt が使っています"); } }), currentFile = stateDir + "/current";
 let current = null;
 let settled = true, settling = 0; // 選んだ相手の会話を読んでいる間は、その相手の分をまだ出さない（読み終わったら、まとめて出す）
 const tellTo = (s, m) => { if (s === current && settled) tell(m); }; // 選んでいない相手の分は、画面に出さない
-const listing = () => ({ items: sessions.view(current), hosts: hosts.view(), away: sessions.yielded });
+const listing = () => ({ items: sessions.view(current), hosts: hosts.view() });
 const tellList = () => tell({ type: "list", ...listing() });
 /** 選んでいる相手の会話を読んでから、画面に出す */
 async function settle(message, read = true) {
@@ -120,10 +121,29 @@ async function settle(message, read = true) {
   settled = true; tell({ ...message, items }); tellCurrent();
 }
 let lost = null; // 選んでいたのに、機械との接続が切れた相手。つなぎ直したら選び直す
+/** 話す相手を選ぶ。1 つの相手を選べる画面は 1 つだけなので、ほかの画面が選んでいれば、take のときだけ移してもらう。選べたら true */
+let choosing = null;
+async function choose(s, take) {
+  if (s === current) return true;
+  if (s.elsewhere && !take) return false;
+  choosing = s;
+  if (s.host) {
+    let ok = false; try { ok = await s.claim(take); } catch (e) { log("claim", e.message); }
+    if (choosing !== s || !sessions.has(s)) { if (ok) s.leave(); return false; } // 待っている間に、別の相手を選んだ
+    if (!ok || s.elsewhere) return false; // 選んだすぐ後に、ほかの画面に取られた
+  } else { s.guest = null; s.elsewhere = false; }
+  select(s); return true;
+}
+/** ほかの画面に移った相手から離れる */
+function lose() {
+  release(current); current = null; settled = true; settling++; epoch++; queue = []; making = null;
+  try { writeFileSync(currentFile, "", { mode: 0o600 }); } catch (e) { log("current", e.message); } // 起動し直しても、取り返さない
+  tell({ type: "gone", cut: "away" }); tellPastes(); tellLine(); tellList();
+}
 function select(s) {
   if (s === current) return;
   release(current);
-  current = s; s.unread = s.missed = false; lost = null;
+  const before = current; current = s; before?.leave?.(); tellOwner(before); tellOwner(s); s.unread = s.missed = false; lost = null;
   try { writeFileSync(currentFile, s.client + (s.host ? "\n" + s.born : ""), { mode: 0o600 }); } catch (e) { log("current", e.message); }
   epoch++; queue = []; making = null; // 前の相手の読み残しは捨てる
   settle({ type: "switch", client: s.client });
@@ -144,17 +164,18 @@ function rescan() {
   const { added, removed } = sessions.scan();
   changed(added, removed);
 }
-/** cut: 終わったのではなく、機械との接続が切れた（true）か、ほかの nrt に譲った（"away"） */
+/** cut: 終わったのではなく、機械との接続が切れた */
 function changed(added, removed, cut = false) {
   if (!added.length && !removed.length) return;
-  for (const s of removed) { s.pending?.done("closed"); log("end", s.client, s.cwd); }
+  for (const s of removed) { s.pending?.done("closed"); log("end", s.client, s.cwd); if (shared(s)) for (const g of guests) g.removed(s); }
   // 話していた相手が終わっても、ほかの相手には切り替えない（言葉が別のところに届くため）
   if (current && !sessions.has(current)) {
     if (cut) lost = { client: current.client, born: current.born };
     current = null; settled = true; settling++; epoch++; queue = []; making = null; tell({ type: "gone", cut }); tellPastes(); tellLine();
   }
-  for (const s of added) log("start", s.client, s.cwd, s.terminal.name);
-  const back = lost && !current && added.find((s) => s.client === lost.client && s.born === lost.born); if (back) select(back);
+  for (const s of added) { log("start", s.client, s.cwd, s.terminal.name); if (shared(s)) for (const g of guests) g.added(s); }
+  const back = lost && !current && added.find((s) => s.client === lost.client && s.born === lost.born);
+  if (back) { lost = null; choose(back).then((ok) => { if (!ok && !current && back.elsewhere) tell({ type: "gone", cut: "away" }); }); }
   // ほかに誰もいないところで始まったものは、選ぶまでもない
   if (!current && added.length === 1 && !added[0].plain && sessions.list.size === 1) select(added[0]);
   tellList();
@@ -163,8 +184,46 @@ const hosts = new Hosts({
   added: (s) => { sessions.list.set(s.client, s); changed([s], []); },
   removed: (list, cut) => { for (const s of list) sessions.list.delete(s.client); changed([], list, cut); },
   hook: (h, client, onClose) => hook(h, client, onClose),
+  owner: (s) => { if (s === current && s.elsewhere) lose(); else tellList(); },
   state: () => tellList(), log,
 });
+
+// ---- 客。別の機械の nrt が、ssh の先の中継を通してつながり、この機械の claude を一緒に使う。
+// 出来事は全員に届け、どの画面がどの相手を選んでいるかは、このサーバーだけが決める
+const guests = new Set(), shared = (s) => s.plain && !s.host;
+const tellOwner = (s) => { if (s && shared(s)) for (const g of guests) g.owner(s); };
+function lend(s, guest) { s.guest = guest; s.elsewhere = !!guest; tellOwner(s); if (guest && s === current) lose(); else tellList(); }
+function welcome(req, socket, head) {
+  if (req.url !== "/api/guest" || !isKey(req.headers["x-nrt"])) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+  const g = new Far({
+    out: (m) => send(socket, m), get: (c) => { const s = sessions.get(c); return s && shared(s) ? s : null; },
+    guard: () => { if (!owns()) throw new Error("この機械の claude を、別の nrt が使っています"); },
+    who: (s) => (s.guest === g ? "me" : s.guest || s === current ? "other" : ""),
+    select: (s, take) => { if (g.who(s) === "other" && !take) return false; lend(s, g); return true; },
+    leave: (s) => { if (s.guest === g) lend(s, null); },
+  });
+  const timer = setInterval(() => { if (Date.now() - g.beat > 30000) socket.destroy(); }, 1000);
+  socket.on("error", () => {}).on("end", () => socket.destroy()).on("close", () => { clearInterval(timer); guests.delete(g); g.close(); for (const s of sessions.list.values()) if (s.guest === g) lend(s, null); log("guest off"); });
+  socket.setTimeout(0); socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: nrt\r\n\r\n"); if (head.length) socket.unshift(head);
+  lines(socket, (l) => g.take(l), () => socket.destroy());
+  sweep(); rescan(); guests.add(g); log("guest on"); g.hello();
+  for (const s of sessions.list.values()) if (shared(s)) g.added(s);
+}
+/** 出来事を、この画面と客の両方で扱う。返事は、選んでいるほうのものを先に使う。無ければ、ほかから来たもの（少し前に許可した操作など） */
+async function hookAll(h, client, onClose) {
+  if (!sessions.get(client)) rescan();
+  const s = sessions.get(client);
+  if (!s || !shared(s) || !guests.size || h.agent_id) return hook(h, client, onClose);
+  const cancels = [], stop = () => { for (const f of cancels) f(); }; onClose(stop);
+  // 選んでいない客の返事は、少しだけ待つ（眠っている機械に、普段の claude を待たせないため）
+  const permission = h.hook_event_name === "PermissionRequest", soon = (p) => Promise.race([p, sleep(2000)]);
+  const far = [...guests].map((g) => { const p = Promise.resolve(g.hook(s, h, (f) => cancels.push(f))); return { mine: s.guest === g, p: permission && s.guest === g ? p : soon(p) }; });
+  const here = hook(h, client, (f) => cancels.push(f)); here.catch(() => {}); const owner = far.find((x) => x.mine)?.p;
+  if (!permission) return (await owner) ?? here;
+  const all = [here, ...far.map((x) => x.p)];
+  const got = await new Promise((ok) => { for (const p of all) p.then((v) => { if (v) ok(v); }, () => {}); Promise.allSettled(all).then(() => ok()); });
+  stop(); return got;
+}
 setInterval(rescan, 2000);
 
 // ---- 読み上げ
@@ -260,6 +319,7 @@ async function submit(s, text, spoken) {
   const { terminal } = s;
   try {
     if (!sessions.has(s)) throw new Error("相手の Claude Code が終わっています");
+    free(s);
     if (spoken && isStop(text)) { if (s === current) drop(); await terminal.keys("esc"); tellTo(s, { type: "sent", text: "（止めました）" }); return; }
     if (spoken && isNow(text)) { await now(s); return; }
     const t = spoken ? typed(text) : text.replace(/[\p{Cc}\s]+/gu, " ").trim();
@@ -275,9 +335,11 @@ async function submit(s, text, spoken) {
     return ok;
   } catch (e) { fail("入力できませんでした", e); }
 }
+const free = (s) => { if (s.elsewhere) throw new Error("ほかの画面で使っています"); };
 /** 作業中に渡した言葉はキューで待つ。それをすぐ渡すキー（chat:sendNow）を押す。
     コマンドの実行中なら裏に回して続き、文を書いている途中なら中断する */
 async function now(s) {
+  free(s);
   if (await s.terminal.working()) await s.terminal.keys("ctrl+x", "ctrl+s");
   tellTo(s, { type: "now" });
 }
@@ -285,6 +347,7 @@ async function now(s) {
 async function enter(s, text, still = () => true) {
   for (let i = 0; ; i++) {
     if (!still()) return false;
+    free(s);
     try { await s.terminal.prompt(text); return true; } catch (e) {
       if (!e.message.includes("agent_blocked")) throw e;
       if (i >= 10) { if (s === current) say(s, "端末で確認待ちです。先にそちらで答えてください。"); else fail("渡せませんでした", new Error("前の相手が、端末で確認待ちです")); return false; }
@@ -529,18 +592,12 @@ const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => 
 const socketFile = stateDir + "/server.sock", serverFile = plainDir + "/server", pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${webKey}"\n`;
 /** フックの送り先が、まだ自分か。ファイルが無いときは、取られてはいない */
 const owns = () => { try { return readFileSync(serverFile, "utf8") === pointer; } catch { return true; } };
-/** フックの送り先を自分にする。ほかの nrt（別の機械の画面の中継など）が使っていたら、それを見て譲ってくれる */
-function own() {
-  writeFileSync(serverFile, pointer, { mode: 0o600 });
-  if (sessions.yielded) log("take back");
-  sessions.yielded = false; rescan(); tellList();
-}
-/** 送り先を取られたら譲る。取った相手がいなくなったら、また自分が使う */
+/** フックの送り先を自分にする。別の機械の中継が使っていたら、それを見て終わり、次は客としてつながってくる */
+const own = () => { writeFileSync(serverFile, pointer, { mode: 0o600 }); rescan(); };
+/** 送り先が消えたり、ほぼ同時に始まった中継に書き換えられたりしたら、自分に戻す。別のサーバーなら、取り合わない */
 async function watchOwner() {
-  if (owns() && !sessions.yielded && existsSync(serverFile)) return;
-  if (!await holder(serverFile) || owns()) return own();
-  if (sessions.yielded) return;
-  log("yield"); changed([], sessions.letGo(), "away"); tellList();
+  if (owns() && existsSync(serverFile)) return;
+  const other = await holder(serverFile); if (!other || other.relay) own();
 }
 let mine = null; // 自分が作ったソケット。同じ場所に別のサーバーが作り直していたら、消さない
 function quit() {
@@ -565,7 +622,7 @@ async function serve(req, res) {
       return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
       if (url.pathname === "/api/ping") return res.writeHead(200).end(`nrt ${process.env.NRT_VERSION ?? ""} ${port}`);
-      if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end((sessions.yielded ? "  この機械の claude は、ほかの機械の画面で使っています\n" : "") + sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("") + hosts.view().map((x) => `${x.name}: ${x.up ? "つながっています" : "つながっていません" + (x.why ? "（" + x.why + "）" : "")}\n`).join("")); }
+      if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}${x.elsewhere ? "  ほかの画面で使用中" : ""}\n`).join("") + hosts.view().map((x) => `${x.name}: ${x.up ? "つながっています" : "つながっていません" + (x.why ? "（" + x.why + "）" : "")}\n`).join("")); }
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
       if (url.pathname === "/icon/rex") { const b = await rexImage(); return b ? res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" }).end(b) : end(404); }
@@ -600,19 +657,17 @@ async function serve(req, res) {
     if (req.method !== "POST" || !req.headers["x-nrt"]) return end(403);
     if (url.pathname === "/hook") {
       const h = JSON.parse(await body(req, 32e6)), client = req.headers["x-nrt-client"] ?? "p" + req.headers["x-nrt-pid"];
-      const r = client.includes(":") ? undefined : await hook(h, client, (f) => res.on("close", f)); // 「:」が付くのは、別の機械の相手
+      const r = client.includes(":") ? undefined : await hookAll(h, client, (f) => res.on("close", f)); // 「:」が付くのは、別の機械の相手
       return r ? res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r)) : res.writeHead(200).end();
     }
     if (url.pathname === "/api/stop") { res.on("finish", quit); return end(204); }
-    if (url.pathname === "/api/take") { // 「こちらで使う」。host が無ければ、この機械の分を取り返す
-      const name = url.searchParams.get("host");
-      if (name == null) own(); else if (!hosts.grab(name)) return end(404);
-      return end(204);
+    if (url.pathname === "/api/take") { // 別の機械の claude を、ほかの機械の中継から移してもらう
+      return end(hosts.grab(url.searchParams.get("host")) ? 204 : 404);
     }
     if (url.pathname === "/api/select") {
       const s = sessions.get(url.searchParams.get("client"));
       if (!s) return end(404);
-      select(s); return end(204);
+      return end(await choose(s, url.searchParams.get("take") === "1") ? 204 : 409); // 409 は、ほかの画面で使用中
     }
     // 画面の操作は、そのとき画面に出ていた相手（client）に対するもの。後から届いても、今選んでいる相手には向けない
     const aimed = sessions.get(url.searchParams.get("client"));
@@ -696,7 +751,7 @@ http.createServer(serve).on("error", failed).listen(port, "127.0.0.1", () => {
   // 同じ NRT_STATE のサーバーがもう動いていれば譲る。返事のないソケットは、前のサーバーの残り
   net.connect(socketFile).on("connect", () => failed(new Error("別のサーバーが動いています"))).on("error", () => {
     rmSync(socketFile, { force: true });
-    http.createServer(serve).on("error", failed).listen(socketFile, () => { mine = statSync(socketFile).ino; ready(); });
+    http.createServer(serve).on("upgrade", welcome).on("error", failed).listen(socketFile, () => { mine = statSync(socketFile).ino; ready(); });
   });
 });
 function ready() {

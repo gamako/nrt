@@ -43,8 +43,10 @@ class Remote extends State {
   constructor(host, m) {
     super(); const ask = (act, ...a) => host.call(m.c, act, a);
     Object.assign(this, { host: host.name, client: `${host.name}:${m.c}.${createHash("sha256").update(text(m.born)).digest("hex").slice(0, 8)}`, cwd: text(m.cwd), born: text(m.born), // 番号が使い回されても、別の相手になる
-      pasteDir: host.pasteDir });
+      pasteDir: host.pasteDir, elsewhere: m.who === "other" });
     this.terminal = { kind: m.kind, name: text(m.name), blocked: () => ask("blocked"), working: () => ask("working").catch(() => false), prompt: (text) => ask("prompt", text), keys: (...k) => ask("keys", ...k) };
+    this.claim = async (take) => await ask("select", !!take) === true; // 選べたら true。take は、ほかの画面が選んでいても移してもらう
+    this.leave = () => { ask("leave").catch(() => {}); };
     this.past = async () => cleanPast(await ask("past"));
     this.paste = async (name, bytes) => text(await ask("paste", name, bytes.toString("base64")));
   }
@@ -52,7 +54,7 @@ class Remote extends State {
 
 class Host {
   list = new Map(); calls = new Map(); hooks = new Map(); up = false; why = "つないでいます"; wait = FIRST; count = 0; closed = false;
-  busy = false;   // 向こうで、ほかの nrt が使っているか
+  busy = false;   // 向こうの claude を、ほかの機械の中継が使っているか
   taking = false; // 画面で「こちらで使う」を押した。接続が切れても、相手に取り返されるまでは、つなぎ直すときも譲ってもらう
   constructor(name, place, use) { Object.assign(this, { name, place, use }); this.connect(); }
   connect() {
@@ -63,12 +65,12 @@ class Host {
     const beat = setInterval(() => { if (ready) send(p.stdin, { t: "beat" }); if (Date.now() - this.seen > 35000) p.kill("SIGKILL"); }, 10000);
     lines(p.stdout, (l) => {
       this.seen = Date.now();
-      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") { why = text(m.why).slice(0, 200); taken = true; this.taking = false; } if (this.ssh === p && isObject(m)) try { this.take(m); } catch (e) { this.use.log("remote", this.name, e.message); } return; }
+      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") { why = text(m.why).slice(0, 200); taken = this.soon = true; this.taking = false; } if (this.ssh === p && isObject(m)) try { this.take(m); } catch (e) { this.use.log("remote", this.name, e.message); } return; }
       if (!l.startsWith(HELLO)) return;
       const x = l.slice(HELLO.length).trim();
       if (x === String(VERSION)) { ready = true; return; }
       taken = x === "busy";
-      why = taken ? "向こうで別の nrt が動いています" : x.startsWith("missing ") ? `向こうに ${x.slice(8)} が見つかりません` : "向こうの nrt と版が合いません。両方を新しくしてください";
+      why = taken ? "向こうの claude を、ほかの機械の nrt が使っています" : x.startsWith("missing ") ? `向こうに ${x.slice(8)} が見つかりません` : "向こうの nrt と版が合いません。両方を新しくしてください";
       p.kill();
     }, () => { why = "届いたものが大きすぎます"; p.kill(); });
     let over = false;
@@ -87,7 +89,7 @@ class Host {
     for (const f of this.hooks.values()) f?.(); this.hooks.clear();
     this.use.log("remote", this.name, why); this.use.removed(gone, true); this.use.state();
   }
-  /** 向こうのほかの nrt に譲ってもらって、つなぐ */
+  /** ほかの機械の中継に譲ってもらって、つなぐ */
   grab() {
     if (this.up) return;
     this.taking = true; this.wait = FIRST; this.busy = false; this.why = "つないでいます";
@@ -106,6 +108,7 @@ class Host {
     if (m.t === "hello") { this.pasteDir = text(m.pasteDir); this.up = true; this.busy = this.soon = false; this.why = ""; this.wait = FIRST; this.use.log("remote", this.name, "つながりました"); this.use.state(); }
     if (!this.up) return;
     if (m.t === "added" && /^p\d+$/.test(m.c) && Object.hasOwn(KINDS, m.kind) && !this.list.has(m.c)) { const s = new Remote(this, m); this.list.set(m.c, s); this.use.added(s); }
+    if (m.t === "owner") { const s = this.list.get(m.c); if (s) { s.elsewhere = m.who === "other"; this.use.owner(s); } }
     if (m.t === "removed") { const s = this.list.get(m.c); this.list.delete(m.c); if (s) this.use.removed([s], false); }
     if (m.t === "result") { const c = this.calls.get(m.n); this.calls.delete(m.n); if (m.e != null) c?.no(new Error(text(m.e))); else c?.ok(m.v); }
     if (m.t === "hookClosed") { this.hooks.get(m.n)?.(); this.hooks.delete(m.n); }

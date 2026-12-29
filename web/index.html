@@ -54,6 +54,7 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 .host{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0;margin-left:.5rem;padding:.2rem .6rem;border-radius:.8rem;background:color-mix(in srgb,var(--line) 45%,transparent)}.host>b{font-size:.8rem}.host.down:not(:has(button)){opacity:.7}.host small{margin:0}
 .group i{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:.45rem;font:700 .7rem/1 system-ui,sans-serif;color:#fff;background:#6b7065}.group i[data-tool=Herdr]{background:#2f6fb0}.group i[data-tool="Herdr Core"]{background:#7a52b3}.group i[data-tool=Rex]{background:#b2541a}.group i[data-tool=tmux]{background:#2f7d4a}
 .group i.pic{position:relative;background:none}.pic img{width:100%;height:100%;border-radius:.4rem;object-fit:contain}.pic b{position:absolute;right:-.3rem;bottom:-.3rem;display:grid;place-items:center;width:.95rem;height:.95rem;border-radius:50%;background:#7a52b3;font-size:.6rem;outline:2px solid var(--card)}
+#who .lent{opacity:.65}#who .sure{border-color:light-dark(#b25a00,#ffb566)}
 #who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
 </style>
 <body data-state="off">
@@ -290,25 +291,28 @@ const missing = new Set();
 /** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
 let aim = null; // 一覧で押したが、まだ切り替わっていない相手。ここから話し始めた声は、この相手に届ける
 let client, choosing = false; // 今、会話を出している相手
-function who(items, hosts = [], away = false) {
+let sure = null; // ほかの画面で使用中の相手を押した。もう一度押したら、こちらに移す
+function who(items, hosts = []) {
   choosing = !items.some((x) => x.current);
-  $("who").hidden = items.length === 1 && !choosing && !hosts.length && !away;
-  if (!items.length && !hosts.length && !away) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
+  $("who").hidden = items.length === 1 && !choosing && !hosts.length;
+  if (!items.length && !hosts.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
   const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
-    const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
-    b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
-    b.onclick = async () => { if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } const r = await post("/api/select?client=" + x.client); if (!r?.ok) aim = null; if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
+    const b = make("button", x.ask ? "ask-me" : ""), mark = x.elsewhere ? "ほかで使用中" : x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
+    const asking = x.elsewhere && sure?.client === x.client; b.textContent = x.name + (asking ? "・こちらで使う" : mark ? "・" + mark : ""); b.title = x.title; if (asking) b.classList.add("sure"); else if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
+    b.onclick = async () => {
+      if (x.elsewhere && !asking) { clearTimeout(sure?.timer); sure = { client: x.client, at: Date.now(), timer: setTimeout(() => { sure = null; who(items, hosts); }, 5000) }; return who(items, hosts); }
+      if (asking) { if (Date.now() - sure.at < 400) return; clearTimeout(sure.timer); sure = null; } // 続けて 2 回押しただけでは移さない
+      if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } const r = await post("/api/select?client=" + x.client + (asking ? "&take=1" : "")); if (!r?.ok) aim = null; if (r?.status === 409) return add("bad", "選べませんでした。もう一度押してください。"); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
   })); return g; });
-  // ほかの nrt が使っているときは、譲ってもらうボタンを出す
+  // ほかの機械の中継が使っているときは、譲ってもらうボタンを出す
   const take = (path) => { const b = make("button"); b.textContent = "こちらで使う"; b.onclick = async () => { b.disabled = true; await post(path); if (!on) peek(); }; return b; };
-  const lent = []; if (away) { const box = make("span", "host"), t = make("small"); t.textContent = "ほかの機械の画面で使っています"; box.append(t, take("/api/take")); lent.push(box); }
   // 別の機械は、名前を付けて後ろに並べる
-  $("who").replaceChildren(...lent, ...byTool(items.filter((x) => !x.host)), ...hosts.map((h) => {
+  $("who").replaceChildren(...byTool(items.filter((x) => !x.host)), ...hosts.map((h) => {
     const box = make("span", "host" + (h.up ? "" : " down")), name = make("b"); name.textContent = h.name; box.append(name); box.setAttribute("role", "group"); box.setAttribute("aria-label", h.name);
     const mine = items.filter((x) => x.host === h.name);
-    if (mine.length) box.append(...byTool(mine)); else { const t = make("small"); t.textContent = h.up ? "claude なし" : h.busy ? "向こうの画面で使っています" : "つながっていません"; box.title = h.why; box.append(t); if (h.busy) box.append(take("/api/take?host=" + encodeURIComponent(h.name))); }
+    if (mine.length) box.append(...byTool(mine)); else { const t = make("small"); t.textContent = h.up ? "claude なし" : h.busy ? "ほかの機械で使っています" : "つながっていません"; box.title = h.why; box.append(t); if (h.busy) box.append(take("/api/take?host=" + encodeURIComponent(h.name))); }
     return box;
   }));
   busy = items.find((x) => x.current)?.working ?? false;
@@ -319,7 +323,7 @@ async function peek() {
   if (on || document.hidden) return;
   const all = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (!all || on) return;
-  const { items, hosts, away } = all; who(items, hosts, away);
+  const { items, hosts } = all; who(items, hosts);
   const now = items.find((x) => x.current); if (!now) return;
   const fresh = said && (said.client !== now.client || said.n !== now.said); said = { client: now.client, n: now.said };
   if (!fresh) return;
@@ -340,10 +344,10 @@ function clear() {
 /** 許可の確認を画面に出してよいか。画面を見ているか、マイクが入っているときだけにする */
 const tellWatch = () => { if (on) fetch("/api/watch?on=" + (document.hidden && muted ? 0 : 1), { method: "POST", headers: { "x-nrt": "1" } }).catch(() => {}); };
 const got = {
-  list: (m) => who(m.items, m.hosts, m.away),
+  list: (m) => who(m.items, m.hosts),
   switch: (m) => { clear(); client = m.client; aim = null; lay(m.items); rest(); },
   gone: (m) => { client = aim = null; // 同じ番号が別の claude に使われても、そこには届けない
-    unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut === "away" ? "ほかの機械の画面に移りました。上の「こちらで使う」で戻せます" : m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
+    unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut === "away" ? "ほかの画面に移りました。上の一覧で選ぶと戻せます" : m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
   ready: (m) => { keyed = m.key !== false; if (m.version) $("version").textContent = "nrt " + m.version; if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); tellQuiet(); tellCareful(); tellWatch(); setVoice(); loadPast(); rest(); },
