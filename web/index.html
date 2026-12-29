@@ -33,7 +33,7 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 #mute,#quiet,#gear{display:grid;place-items:center;width:2.9rem;height:2.2rem}#bar #mute,#bar #quiet,#bar #gear{padding:0}#bar #gear{border-color:transparent;color:var(--dim)}#bar #gear:hover{color:inherit}#mute[hidden],#quiet[hidden]{display:none}#log>#reading{padding-top:0;margin-top:-.8rem;align-items:flex-start}#log>#reading[hidden]{display:none}#stop{font-size:.8rem;font-weight:500;padding:.2rem .8rem;color:var(--dim)}#stop:hover{color:inherit;border-color:currentColor}#bar #mute.off{color:light-dark(#b3261e,#ff9d94);border:1px solid currentColor}#bar svg,#write svg,#hint svg{width:1.35rem;height:1.35rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
 footer{border-top:1px solid var(--line);background:var(--card);padding:.45rem 1rem max(.45rem,env(safe-area-inset-bottom))}
 footer>*{max-width:42rem;margin:0 auto}#write{display:flex;gap:.5rem;align-items:end;margin-bottom:.45rem}#write button{font-size:.85rem;padding:.35rem .85rem;white-space:nowrap}#write #file{display:grid;place-items:center;width:2.35rem;height:2.35rem;padding:0;border-color:transparent}#write #file:hover{background:var(--bg)}#write #file[hidden]{display:none}footer>small{justify-content:flex-end}#line{margin-right:auto;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}#settings .dim{margin:.3rem 0 0}#settings form{display:flex;justify-content:space-between;align-items:center}#settings form .dim{margin:0}#settings{width:min(26rem,calc(100vw - 2rem))}#settings fieldset{border:0;padding:0;margin:0 0 1.1rem}#settings legend{font-weight:600;font-size:.9rem;padding:0;margin-bottom:.3rem}#settings label:not([hidden]){display:flex;gap:.6rem;align-items:baseline;padding:.35rem 0;cursor:pointer}#settings label b{font-weight:500}#settings label small{display:block;margin:0}#words{flex:1;min-width:0;resize:none;field-sizing:content;max-height:8.5rem;font:inherit;font-size:1rem;line-height:1.5;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.8rem;padding:.35rem .8rem}
-#bar{display:flex;align-items:center;gap:.5rem}
+#bar{display:flex;align-items:center;gap:.5rem}#write[hidden],#look[hidden]{display:none}#look{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-height:2.35rem;margin-bottom:.45rem;color:var(--dim);font-size:.9rem}#look button{font-size:.85rem;padding:.35rem .85rem;color:var(--ink);border-color:light-dark(#b25a00,#ffb566)}
 #orb{flex:none;width:1.8rem;height:1.8rem;display:grid;place-items:center}
 #orb i{width:1rem;height:1rem;border-radius:50%;background:var(--c);transform:scale(var(--level,1));box-shadow:0 0 0 .3rem color-mix(in srgb,var(--c) 22%,transparent)}
 [data-state=think] #orb i{animation:p 1.2s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
@@ -57,13 +57,13 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 #who button{position:relative}.badge{position:absolute;top:-.15rem;right:0;width:.7rem;height:.7rem;box-sizing:border-box;border-radius:50%;background:var(--card);box-shadow:0 0 0 2px var(--card)}
 .badge[data-is=new]{background:light-dark(#2f7d4f,#6fcf97)}.badge[data-is=ask]{background:light-dark(#b25a00,#ffb566)}.badge[data-is=work]{border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:turn 1s linear infinite}
 @keyframes turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.badge[data-is=work]{animation:none}}
-#who .lent{opacity:.65}#who .sure{border-color:light-dark(#b25a00,#ffb566)}
+#who .lent{opacity:.65}
 #who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
 </style>
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
 <div id="view"><main id="log"><div id="list"></div><div id="reading" hidden><button id="stop" title="今の返事の読み上げを止める（Esc）">■ 読むのを止める</button></div><div id="hint" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
-<footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="gear" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
+<footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="look" hidden><span></span><button>こちらで使う</button></div><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="gear" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
 <small><span id="line"></span><button id="spend" hidden></button></small></footer>
 <dialog id="settings" aria-labelledby="settings-title"><h2 id="settings-title">設定</h2>
 <fieldset><legend>聞き取り</legend>
@@ -219,7 +219,7 @@ function rest() {
   clearTimeout(idle);
   if (draft && !draft.querySelector("span").textContent) unsketch(); // 言葉が無かった
   if (!on) return;
-  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクはオフ"); else state("listen", "聞いています");
+  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (look) state("mute", "見ているだけ"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクはオフ"); else state("listen", "聞いています");
 }
 /** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
 function hearing(t, words) { state("hear", t); sketch(words); clearTimeout(idle); if (!talking) idle = setTimeout(rest, 8000); }
@@ -294,25 +294,24 @@ const missing = new Set();
 /** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
 let aim = null; // 一覧で押したが、まだ切り替わっていない相手。ここから話し始めた声は、この相手に届ける
 let client, choosing = false; // 今、会話を出している相手
-let sure = null; // ほかの画面で使用中の相手を押した。もう一度押したら、こちらに移す
 let presses = 0; // 一覧を押した回数。後から押したものがあれば、前の結果は使わない
-let latest = []; const again = () => who(...latest);
-function who(items, hosts = []) {
-  latest = [items, hosts];
+let look = false; // 会話を見ているだけで、話せないか
+function who(items, hosts = [], only = false) {
+  const now = items.find((x) => x.current); look = only && !!now;
+  $("write").hidden = look; $("look").hidden = !look; $("look").querySelector("span").textContent = now?.elsewhere ? "ほかの画面で使っています" : "見ているだけです";
+  $("look").querySelector("button").onclick = async () => { const r = await post("/api/select?take=1&client=" + now.client); if (r && !r.ok) add("bad", "移せませんでした。もう一度押してください。"); if (!on) peek(); };
   choosing = !items.some((x) => x.current);
   $("who").hidden = items.length === 1 && !choosing && !hosts.length;
   if (!items.length && !hosts.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
   const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
-    const asking = x.elsewhere && sure?.client === x.client; b.textContent = x.name + (asking ? "・こちらで使う" : x.elsewhere ? "・ほかで使用中" : ""); b.title = x.title;
+    b.textContent = x.name; b.title = x.title + (x.elsewhere ? "\nほかの画面で使っています" : "");
     // 様子は、幅が変わって行が折り返さないように、角に重ねた印で出す
-    if (mark && !x.elsewhere) { const m = make("span", "badge"); m.dataset.is = x.ask ? "ask" : x.unread ? "new" : "work"; m.title = mark; m.setAttribute("role", "img"); m.setAttribute("aria-label", mark); m.style.animationDelay = -(performance.now() % 1000) + "ms"; b.append(m); } // 一覧を作り直しても、回る印が止まって見えないように
-    if (asking) b.classList.add("sure"); else if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
+    if (mark) { const m = make("span", "badge"); m.dataset.is = x.ask ? "ask" : x.unread ? "new" : "work"; m.title = mark; m.setAttribute("role", "img"); m.setAttribute("aria-label", mark); m.style.animationDelay = -(performance.now() % 1000) + "ms"; b.append(m); } // 一覧を作り直しても、回る印が止まって見えないように
+    if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
     b.onclick = async () => {
-      if (x.elsewhere && !asking) { clearTimeout(sure?.timer); sure = { client: x.client, at: Date.now(), timer: setTimeout(() => { sure = null; again(); }, 5000) }; return again(); }
-      if (asking) { if (Date.now() - sure.at < 400) return; clearTimeout(sure.timer); sure = null; } // 続けて 2 回押しただけでは移さない
-      if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } else aim = null; const n = ++presses; const r = await post("/api/select?client=" + x.client + (asking ? "&take=1" : "")); if (n !== presses) return; if (!r?.ok) aim = null; if (r?.status === 409) return add("bad", "選べませんでした。もう一度押してください。"); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
+      if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } else aim = null; const n = ++presses; const r = await post("/api/select?client=" + x.client); if (n !== presses) return; if (!r?.ok) aim = null; if (r?.status === 409) return add("bad", "選べませんでした。もう一度押してください。"); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
   })); return g; });
   // ほかの機械の中継が使っているときは、譲ってもらうボタンを出す
@@ -332,7 +331,7 @@ async function peek() {
   if (on || document.hidden) return;
   const all = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (!all || on) return;
-  const { items, hosts } = all; who(items, hosts);
+  const { items, hosts } = all; who(items, hosts, all.look);
   const now = items.find((x) => x.current); if (!now) return;
   const fresh = said && (said.client !== now.client || said.n !== now.said); said = { client: now.client, n: now.said };
   if (!fresh) return;
@@ -353,11 +352,12 @@ function clear() {
 /** 許可の確認を画面に出してよいか。画面を見ているか、マイクが入っているときだけにする */
 const tellWatch = () => { if (on) fetch("/api/watch?on=" + (document.hidden && muted ? 0 : 1), { method: "POST", headers: { "x-nrt": "1" } }).catch(() => {}); };
 const got = {
-  list: (m) => who(m.items, m.hosts),
+  list: (m) => who(m.items, m.hosts, m.look),
+  away: () => { unqueue(); unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); },
   switch: (m) => { clear(); client = m.client; aim = null; lay(m.items); rest(); },
   gone: (m) => { client = aim = null; // 同じ番号が別の claude に使われても、そこには届けない
-    unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut === "away" ? "ほかの画面に移りました。上の一覧で選ぶと戻せます" : m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
-  nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
+    unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
+  nobody: () => { state("bad", look ? "「こちらで使う」を押すと話せます" : "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
   ready: (m) => { keyed = m.key !== false; if (m.version) $("version").textContent = "nrt " + m.version; if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); tellQuiet(); tellCareful(); tellWatch(); setVoice(); loadPast(); rest(); },
   cancelled: () => { dropped ||= talking; unsketch(); add("note", "（取り消しました）"); rest(); },
