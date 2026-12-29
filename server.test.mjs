@@ -34,6 +34,11 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await pick("bb"); await hook("aa", { hook_event_name: "Stop", last_assistant_message: "x" }); await until("返事あり", () => item("aa")?.unread);
   await pick("aa"); assert.equal(item("aa").unread, false);
 
+  // 文字で打ったものは、目印を付けずに渡す。声なら止める言葉も、そのまま渡す
+  assert.equal((await post("/api/type?client=aa", "/compact 短く\n二行目")).status, 204); await until("打った文字", () => typed().includes("%1 /compact 短く 二行目\n"));
+  assert.equal((await post("/api/type?client=aa", "ストップ")).status, 204); await until("打った言葉", () => typed().includes("%1 ストップ\n"));
+  assert.equal((await post("/api/type?client=zz", "x")).status, 409);
+
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
   const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));

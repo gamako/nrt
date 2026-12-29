@@ -234,22 +234,24 @@ function ignore(s, text, spoken) {
   if (ignored.size > 50) ignored.delete(ignored.keys().next().value);
   tellTo(s, { type: "ignored", id: ignoredId, text });
 }
+/** spoken が無いのは、画面で打ったもの。目印を付けず、端末で打ったのと同じ扱いにする。渡せたら true */
 async function submit(s, text, spoken) {
   const { terminal } = s;
   try {
     if (!sessions.has(s)) throw new Error("相手の Claude Code が終わっています");
-    if (isStop(text)) { if (s === current) drop(); await terminal.keys("esc"); tellTo(s, { type: "sent", text: "（止めました）" }); return; }
-    if (isNow(text)) { await now(s); return; }
-    const t = typed(text);
+    if (spoken && isStop(text)) { if (s === current) drop(); await terminal.keys("esc"); tellTo(s, { type: "sent", text: "（止めました）" }); return; }
+    if (spoken && isNow(text)) { await now(s); return; }
+    const t = spoken ? typed(text) : text.replace(/[\p{Cc}\s]+/gu, " ").trim();
     if (!t) return;
     // 確認中に別の話を始めたら、確認は保留にして話を先に渡す
     s.pending?.done("hold");
     const queued = await terminal.working();
     const pasted = s.attached; s.attached = [];
     let ok = false;
-    try { ok = await enter(s, [voiceTag(spoken, s.screen, quiet), t, ...pasted.map((id) => `[${KIND[pastes.get(id).type] ?? "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
+    try { ok = await enter(s, [...(spoken ? [voiceTag(spoken, s.screen, quiet)] : []), t, ...pasted.map((id) => `[${KIND[pastes.get(id).type] ?? "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
     finally { if (!ok) s.attached = [...pasted, ...s.attached]; if (pasted.length) tellPastes(); }
     if (ok) tellTo(s, { type: "sent", text: t, queued, pastes: listed(pasted) });
+    return ok;
   } catch (e) { fail("入力できませんでした", e); }
 }
 /** 作業中に渡した言葉はキューで待つ。それをすぐ渡すキー（chat:sendNow）を押す。
@@ -571,6 +573,12 @@ async function serve(req, res) {
       quiet = url.searchParams.get("on") === "1";
       if (quiet) { epoch++; queue = []; making = null; } // 読み残しは捨てる。画面では読めるので cut は知らせない
       return end(204);
+    }
+    if (url.pathname === "/api/type") {
+      const text = (await body(req, 1e6)).toString("utf8");
+      if (!sessions.has(aimed)) return end(409);
+      if (aimed === current) drop();
+      return end((await submit(aimed, text)) ? 204 : 502);
     }
     if (url.pathname === "/api/now") { if (!aimed) return end(409); await now(aimed); return end(204); }
     if (url.pathname === "/api/answer") return end((await press(Number(url.searchParams.get("id")), url.searchParams.get("allow") === "1")) ? 204 : 404);

@@ -7,7 +7,7 @@
 [data-state=speak]{--c:light-dark(#4d7a12,#b4dc6a)}[data-state=ask]{--c:light-dark(#b25a00,#ffb566)}[data-state=bad]{--c:var(--bad)}
 *{box-sizing:border-box}body{font:17px/1.75 system-ui,sans-serif;margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink)}
 #log{flex:1;overflow-y:auto;overscroll-behavior:contain}#log>div{max-width:44rem;margin:0 auto;padding:1.2rem 1rem;display:flex;flex-direction:column;gap:.8rem}
-#list:empty::before{content:"下のボタンを押して、話しかけてください。";color:var(--dim);text-align:center;margin-top:30vh}
+#list:empty::before{content:"下のボタンを押して話しかけるか、文字で送ってください。";color:var(--dim);text-align:center;margin-top:30vh}
 .m{margin:0;max-width:88%;padding:.6rem 1rem;border-radius:1.1rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:.3rem}
 .me{align-self:flex-end;background:var(--me);border-bottom-right-radius:.3rem}
@@ -32,7 +32,8 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 .ask div{display:flex;gap:.6rem;justify-content:flex-end}
 #mute[hidden],#quiet[hidden]{display:none}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
 footer{border-top:1px solid var(--line);background:var(--card);padding:.45rem 1rem max(.45rem,env(safe-area-inset-bottom))}
-footer>*{max-width:42rem;margin:0 auto}#bar{display:flex;align-items:center;gap:.5rem}
+footer>*{max-width:42rem;margin:0 auto}#write{display:flex;gap:.5rem;align-items:end;margin-bottom:.45rem}#words{flex:1;min-width:0;resize:none;field-sizing:content;max-height:8.5rem;font:inherit;font-size:1rem;line-height:1.5;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.8rem;padding:.35rem .8rem}
+#bar{display:flex;align-items:center;gap:.5rem}
 #orb{flex:none;width:1.8rem;height:1.8rem;display:grid;place-items:center}
 #orb i{width:1rem;height:1rem;border-radius:50%;background:var(--c);transform:scale(var(--level,1));box-shadow:0 0 0 .3rem color-mix(in srgb,var(--c) 22%,transparent)}
 [data-state=think] #orb i{animation:p 1.2s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
@@ -58,7 +59,7 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
 <div id="view"><main id="log"><div id="list"></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
-<footer><div id="tray" hidden></div><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="file" hidden>添付</button><input id="pick" type="file" multiple hidden><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go">声で話す</button></div>
+<footer><div id="tray" hidden></div><form id="write"><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="file" hidden>添付</button><input id="pick" type="file" multiple hidden><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go">声で話す</button></div>
 <small><span>声: <select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select>・話した声は外（Vercel・Microsoft）で文字にします</span><button id="spend" hidden></button></small></footer>
 <dialog id="stats" aria-label="使った金額"><h2>使った金額</h2><dl></dl><div class="wide"><table><thead><tr><th>日付<th>聞き取り<th>判定<th>合計<th>回数<th>話した時間</thead><tbody></tbody></table></div><p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p><form method="dialog"><button>閉じる</button></form></dialog>
 <script>
@@ -355,6 +356,7 @@ function tray(items) {
 async function paste(e, data) {
   const to = client; // 送っている間に切り替えても、貼ったときの相手に付ける
   const text = data?.getData("text/plain") ?? "";
+  if (e.target === $("words") && !data?.files?.length && !(on && text.trim().includes("\n"))) return; // 入力欄への短い文は、そのまま入れる。何行もある文章は、行が崩れないように添付にする
   const folders = [...(data?.items ?? [])].some((x) => x.webkitGetAsEntry?.()?.isDirectory);
   let files = [...(data?.files ?? [])];
   // 表計算などは文章と画像の両方が来るので、文章を使う。ファイルをコピーしたときの文章は、ファイル名だけなので使わない
@@ -374,6 +376,17 @@ async function attach(files, to = client) {
     if (r && !r.ok) add("bad", f.name + (r.status === 415 ? " は空なので渡せません。" : " を渡せませんでした。"));
   }
 }
+/** 文字で送る。声を止めているときも使える。渡せなかったら、打った文を残す */
+$("write").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("words").value; if (!text.trim() || $("send").disabled) return;
+  if (!client) return add("bad", "上の一覧で、送る相手を選んでください。");
+  $("send").disabled = true; hush();
+  const r = await post("/api/type?client=" + client, text); $("send").disabled = false;
+  if (r?.ok) { if ($("words").value === text) $("words").value = ""; if (!on) add("me", text.trim()); }
+  else if (r) add("bad", r.status === 409 ? "この相手は、もう終わっています。" : "送れませんでした。端末で確認待ちになっていないか、見てください。");
+};
+$("words").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("write").requestSubmit(); } }; // 変換の確定の Enter では送らない
 $("file").onclick = () => $("pick").click();
 $("pick").onchange = async () => { const files = [...$("pick").files]; $("pick").value = ""; await attach(files); };
 addEventListener("paste", (e) => paste(e, e.clipboardData));
