@@ -247,6 +247,7 @@ function mark(i, tool) {
 }
 const missing = new Set();
 /** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
+let aim = null; // 一覧で押したが、まだ切り替わっていない相手。ここから話し始めた声は、この相手に届ける
 let client, choosing = false; // 今、会話を出している相手
 function who(items, hosts = []) {
   choosing = !items.some((x) => x.current);
@@ -256,7 +257,7 @@ function who(items, hosts = []) {
   const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
     b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
-    b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
+    b.onclick = async () => { if (on && x.client !== client) { mic?.port.postMessage({ split: true }); aim = x.client; } const r = await post("/api/select?client=" + x.client); if (!r?.ok) aim = null; if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
   })); return g; });
   // 別の機械は、名前を付けて後ろに並べる
@@ -294,8 +295,8 @@ function clear() {
 }
 const got = {
   list: (m) => who(m.items, m.hosts),
-  switch: (m) => { clear(); client = m.client; lay(m.items); rest(); },
-  gone: (m) => { client = null; // 同じ番号が別の claude に使われても、そこには届けない
+  switch: (m) => { clear(); client = m.client; aim = null; lay(m.items); rest(); },
+  gone: (m) => { client = aim = null; // 同じ番号が別の claude に使われても、そこには届けない
     unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
@@ -460,7 +461,7 @@ async function openMic() {
   mic.port.onmessage = ({ data }) => {
     if (node !== mic) return; // 止めた後に届いた分は使わない
     if (data instanceof ArrayBuffer) return pcm.push(data);
-    if (data.type === "start") { talking = true; pcm = []; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
+    if (data.type === "start") { talking = true; pcm = []; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
     else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
   };
   const source = ctx.createMediaStreamSource(stream);
@@ -509,7 +510,7 @@ async function start() {
   } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }
 }
 function stop() {
-  on = busy = muted = choosing = false; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
+  on = busy = muted = choosing = false; aim = null; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
   live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています"); said = null; peek();
 }
 $("go").onclick = () => (on ? stop() : start());
