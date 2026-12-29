@@ -1,6 +1,7 @@
 // 2 つの Claude Code との間の、声と返事の行き先を確かめる
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setup, sleep, until } from "./testkit.mjs";
 
@@ -68,6 +69,23 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "y1", index: 0, delta: "~ これは nrt と{東雲|しののめ}さんの話です。\n", final: true });
   await more("読みを変えた声", "say", reads); assert.equal(last("text").text, "これは nrt と東雲さんの話です。"); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
   await post("/api/read", JSON.stringify([last("say").id])); await more("読み直し", "say", reads + 1); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
+
+  // 読み上げの出来事を、専用の合言葉を持つほかのアプリに知らせる。聞いている相手がいることは、画面にも伝わる
+  const speechKey = readFileSync(dir + "/speech-header", "utf8").trim().slice(7), ear = (path, k = speechKey) => new Promise((ok, no) => http.get({ socketPath: dir + "/server.sock", path, headers: { host: "localhost", "x-nrt": k } }, ok).on("error", no));
+  const code = async (path, k) => { const r = await ear(path, k); r.destroy(); return r.statusCode; }, listen = async () => { const r = await ear("/api/speech-events"), l = { all: "", stop: () => r.destroy() }; r.on("error", () => {}).setEncoding("utf8").on("data", (c) => { l.all += c; }); await until("hello", () => l.all === 'event: hello\ndata: {"v":1}\n\n'); l.all = ""; return l; };
+  assert.equal(await code("/api/speech-events", key), 401); assert.equal(await code("/api/audio?play=1", key), 401); assert.equal(await code("/api/list"), 401); assert.equal(await code("/api/ping"), 401);
+  const tellIt = (m) => post("/api/speech", JSON.stringify(m)), sound = (p, id) => post(`/api/speech-sound?play=${p}&id=${id}`, Buffer.from("RIFF" + p)), happened = (l) => l.all.trim().split("\n\n").filter(Boolean).map((x) => { const [, n, d] = /^event: speech\.(\w+)\ndata: (.*)$/.exec(x); return [n, JSON.parse(d)]; });
+  await sound(1, 5); const one = await listen(); await until("いる知らせ", () => last("listeners")?.on);
+  await sound(11, 5); await tellIt({ t: "scheduled", play: 11, id: 5, at: 1000.5 }); await tellIt({ t: "ended", play: 11 }); await tellIt({ t: "cut", plays: [11], at: 1 });
+  await tellIt({ t: "scheduled", play: 12, id: 5, at: 2000 }); await sound(12, 5); const late = await listen(); await sound(13, 6); await tellIt({ t: "cut", plays: [12, 13, 14], at: 3000 }); await sound(14, 7); await tellIt({ t: "scheduled", play: 12, id: 5, at: 1 });
+  await until("出来事", () => happened(one).length === 7); await sleep(50);
+  assert.deepEqual(happened(one), [["ready", { id: 5, play: 11 }], ["scheduled", { id: 5, play: 11, at: 1000.5 }], ["ended", { id: 5, play: 11 }], ["scheduled", { id: 5, play: 12, at: 2000 }], ["ready", { id: 5, play: 12 }], ["ready", { id: 6, play: 13 }], ["cut", { plays: [12, 13], at: 3000 }]]);
+  assert.deepEqual(happened(late), [["ready", { id: 6, play: 13 }], ["cut", { plays: [13], at: 3000 }]]); // 途中からの相手には、次の再生から
+  assert.equal(await code("/api/audio?play=13"), 200); assert.equal(await code("/api/audio?play=14"), 404); assert.equal((await post("/api/speech-sound?play=15&id=1", "x")).status, 415);
+  for (const m of [{ t: "cut", plays: 3 }, { t: "scheduled", play: "x", id: 1, at: 1 }, { t: "made", play: 16, id: 1 }, {}]) assert.equal((await tellIt(m)).status, 204);
+  // 画面が閉じたら、終わっていないものを代わりに止める
+  one.all = ""; await sound(17, 8); await tellIt({ t: "scheduled", play: 17, id: 8, at: 1 }); disconnect(); await until("代わりの中断", () => happened(one).at(-1)?.[0] === "cut"); assert.deepEqual(happened(one).at(-1)[1].plays, [17]);
+  await connect(); await until("つなぎ直した画面にも伝わる", () => last("listeners")?.on); one.stop(); late.stop(); await until("いなくなった知らせ", () => last("listeners").on === false); assert.equal(await code("/api/audio?play=17"), 404);
 
   // 端末で入力した言葉も出す。画面から渡した言葉は、二重に出さない。仕組みの知らせは出さない
   const typedIn = (prompt) => hook("aa", { hook_event_name: "UserPromptSubmit", prompt }), others = count("other");

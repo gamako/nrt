@@ -247,11 +247,31 @@ let volume = null;
 function out() { if (!volume) { volume = ctx.createGain(); volume.connect(ctx.destination); } return volume; }
 const duck = (low) => volume?.gain.setTargetAtTime(low ? 0.25 : 1, ctx.currentTime, 0.04);
 function hush() {
-  duck(false);
+  duck(false); tellCut([...sounding]);
   round++; at = 0; jobs = []; chain = Promise.resolve();
   for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
   cut(waiting.splice(0));
   playing(); hideStop();
+}
+/** 読み上げの出来事を、聞いているほかのアプリ（口を動かすマスコットなど）に知らせる。いなければ何もしない */
+let listeners = false, playNo = 0, telling = Promise.resolve();
+const sounding = new Set(); // 知らせ始めて、まだ終わっていない再生の番号
+const tellSpeech = (m) => { telling = telling.then(() => fetch("/api/speech", { method: "POST", headers: { "x-nrt": "1" }, body: JSON.stringify(m) })).catch(() => {}); }; // 順番が入れ替わらないように、1 つずつ送る
+/** 再生に番号を付ける。同じ文の読み直しも別の番号。画面を開き直しても重ならない */
+function opening() { if (!listeners) return 0; playNo = Math.max(playNo + 1, Date.now()); sounding.add(playNo); return playNo; }
+function tellCut(plays) { plays = plays.filter((p) => sounding.delete(p)); if (plays.length) tellSpeech({ t: "cut", plays, at: Date.now() }); }
+/** AudioContext の時刻を、スピーカーから出る時刻（エポックからのミリ秒）に直す */
+function heardAt(t) {
+  const now = performance.now(), s = ctx.getOutputTimestamp?.(), fresh = s?.contextTime > 0 && Math.abs(now - s.performanceTime) < 200; // 止めていた後は、古い値が返ることがある
+  return Date.now() + (fresh ? s.performanceTime - now + (t - s.contextTime) * 1000 : (t - ctx.currentTime + (ctx.outputLatency || 0)) * 1000);
+}
+/** 16 bit・モノラルの WAV */
+function wav(pcm, rate) {
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2)), text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return v.buffer;
 }
 /** kome-tts に作らせる。一つずつ頼み、割り込まれたら残りは頼まない */
 let worker = null, jobs = [], making = null, jobId = 0;
@@ -267,7 +287,10 @@ function next() { if (making || !jobs.length) return; making = jobs.shift(); wor
 const samples = ({ pcm, rate }) => { if (!pcm.length) return null; const b = ctx.createBuffer(1, pcm.length, rate); b.copyToChannel(pcm, 0); return b; };
 function play(id, span, own) {
   const mine = round, bytes = own ? kome(own.text, own.speed) : fetch("/api/audio?id=" + id).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
-  bytes.catch(() => {});
+  const no = opening(); // 知らせる再生の番号。聞いている相手がいなければ 0
+  if (no && !own) tellSpeech({ t: "made", play: no, id });
+  // 画面で作った声は、できたら上げる。再生は待たせない
+  bytes.then((got) => { if (no && own && sounding.has(no) && got.pcm.length) return fetch(`/api/speech-sound?play=${no}&id=${id}`, { method: "POST", headers: { "x-nrt": "1" }, body: wav(got.pcm, got.rate) }); }).catch(() => {});
   waiting.push(span); showStop();
   const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); showStop(); };
   chain = chain.then(async () => {
@@ -277,13 +300,14 @@ function play(id, span, own) {
     if (mine !== round) return;
     const buffer = own ? samples(got) : await ctx.decodeAudioData(got);
     if (mine !== round) return;
-    if (!buffer) return finish();
+    if (!buffer) { tellCut([no]); return finish(); }
     const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(out());
     at = Math.max(at, ctx.currentTime + 0.05); n.start(at);
+    if (sounding.has(no)) tellSpeech({ t: "scheduled", play: no, id, at: heardAt(at) });
     span.timer = setTimeout(() => span.classList.add("now"), (at - ctx.currentTime) * 1000);
     at += buffer.duration;
-    nodes.push(n); playing(); n.onended = () => { finish(); nodes = nodes.filter((x) => x !== n); playing(); };
-  }).catch((e) => { finish(); if (mine === round) add("bad", "鳴らせませんでした: " + e.message); });
+    nodes.push(n); playing(); n.onended = () => { if (sounding.delete(no)) tellSpeech({ t: "ended", play: no }); finish(); nodes = nodes.filter((x) => x !== n); playing(); };
+  }).catch((e) => { tellCut([no]); finish(); if (mine === round) add("bad", "鳴らせませんでした: " + e.message); });
 }
 /** 道具の印。画像が無ければ頭文字にする。Herdr Core は Herdr と同じ絵なので、「C」を重ねて見分ける */
 function mark(i, tool) {
@@ -393,6 +417,7 @@ const got = {
   text: (m) => { const s = sentence(m.text); s.num = m.id; spans.set(m.id, s); },
   cut: (m) => cut(m.ids.map((id) => spans.get(id)).filter(Boolean)),
   hush: () => { unsure = false; cutoff = null; hush(); },
+  listeners: (m) => { listeners = m.on; if (!m.on) sounding.clear(); },
   hushed: () => { hushing = false; },
   show: (m) => show(m.text, m.code, m.main),
   say: (m) => {

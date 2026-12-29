@@ -101,6 +101,27 @@ echo "$OUT" | { nrt line 2>/dev/null || cat; }   # 元は echo "$OUT"
 - 送り先は手元のサーバーだけで、外には出ない。別の機械の相手の分も出すなら、その機械のスクリプトにも同じものを足す。
 - 自分で書き換えなくても、「nrt の README を見て、ステータスラインを nrt の画面にも出して」と Claude に頼めばよい。
 
+## 読み上げを、ほかのアプリに知らせる（好みで）
+声に合わせて口を動かすマスコットなどを作るための口。鳴らすのは画面のままで、読み上げの出来事と音だけを渡す。聞いている相手がいなければ、何もしない。
+
+```sh
+curl -N --unix-socket ~/.local/state/nrt/server.sock -H @"$HOME/.local/state/nrt/speech-header" http://localhost/api/speech-events
+```
+
+| 出来事（SSE） | 中身 | いつ |
+|---|---|---|
+| `hello` | `v`（今は 1） | つないだとき |
+| `speech.ready` | `id`・`play` | 音が取れるようになった |
+| `speech.scheduled` | `id`・`play`・`at` | 鳴り始める時刻が決まった（鳴る少し前） |
+| `speech.ended` | `id`・`play` | 最後まで鳴った |
+| `speech.cut` | `plays`・`at` | 途中で、または鳴る前に止めた |
+
+- `play` は 1 回の再生の番号で、`id` は文の番号。同じ文を読み直すと、`id` は同じで `play` が変わる。`at` はエポックからのミリ秒。
+- 音は `GET /api/audio?play=…` で取る（WAV）。置いておくのは新しい 40 個まで。
+- `ready` か `scheduled` を送った再生には、必ず `ended` か `cut` のどちらか 1 つを送る。`ready` と `scheduled` の順は決まっていない。
+- 知らない出来事や項目は読み飛ばす。足すだけなら `v` は変えず、今あるものの意味や形を変えるときに上げる。
+- `speech-header` の合言葉では、この 2 つしか使えない。会話を読んだり、話しかけたりはできない（読み上げた声は聞ける）。`http://localhost:8790` でも、同じ合言葉で使える。
+
 ## 安全について
 - 画面を開くには、URL の合言葉が要る。合言葉を知っていれば、会話を読め、話しかけられ、許可もできるので、URL は人に渡さない。替えるときは、`~/.local/state/nrt/web-key` を消して起動し直す。
 - 自分のユーザーで動くほかのプログラムは、合言葉のファイルを読める。そこまでは防がない。
@@ -128,6 +149,7 @@ echo "$OUT" | { nrt line 2>/dev/null || cat; }   # 元は echo "$OUT"
 - `plugin/`: 普段どおり起動した `claude` に入れるフック。出来事をサーバーに知らせ、サーバーがいなければ何もしない。声で話すときの説明書（`voice-prompt.md`）は、最初に声で話したときに、このフックの返事で渡す
 - `sessions.mjs`: つながっている Claude Code の一覧と、1 つずつの状態。登録ファイル（`nrt claude` が書く `sessions/` と、プラグインが書く `plain/`）から作る
 - `server.mjs`: 声 → 文字（`microsoft/mai-transcribe-2.5`）→ 言い終わりの判定（`typesafe-ai/jev-1.16.0`）→ `terminals.mjs` で入力。返事は `MessageDisplay` フックで受ける
+- `speech.mjs`: 読み上げの出来事を、ほかのアプリに配る
 - `hear.mjs`・`hear.swift`: 聞き取りを「この Mac で」にしたときに、Apple の SpeechTranscriber で文字にする
 - `terminals.mjs`: 自分のいるペインを見つけて、文字とキーを送る。道具ごとの違いはここだけにあり、足すときは `KINDS` に 1 つ足す
 - `wrap.mjs`: tmux などの外で起動したときに、端末と `claude` の間に入る

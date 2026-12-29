@@ -15,6 +15,7 @@
     "remote.mjs",
     "relay.mjs",
     "far.mjs",
+    "speech.mjs",
     "wire.mjs",
     "hear.mjs",
     "hear.swift",

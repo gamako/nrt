@@ -11,6 +11,7 @@ import { history, PASTE, Reader, answer, ending, imageType, isCancel, isNow, isS
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
+import { Speech } from "./speech.mjs";
 import { holder, lines, send } from "./wire.mjs";
 import { MacEar, canHear } from "./hear.mjs";
 
@@ -98,6 +99,7 @@ async function voiceOf(text) {
 
 // ---- 端末（最後につないだ 1 台だけ）
 let device = null;
+const speech = new Speech(() => tell({ type: "listeners", on: speech.on })); // 読み上げの出来事を聞いている、ほかのアプリ
 const tell = (m) => device?.write(`data: ${JSON.stringify(m)}\n\n`);
 setInterval(() => device?.write(": alive\n\n"), 15000);
 const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `${what}（${e.message}）` }); };
@@ -602,6 +604,8 @@ function pageUrl() {
 }
 // Cookie は同じ機械の別のポートにも送られるので、フックや停止に使う合言葉そのものは入れない
 const browserKey = createHash("sha256").update("browser " + webKey).digest("base64url");
+// 読み上げの出来事と音を取るためだけの合言葉。ほかのアプリに、画面やフックの合言葉を渡さないため
+const speechKey = createHash("sha256").update("speech " + webKey).digest("base64url"), speechFile = stateDir + "/speech-header";
 const isKey = (s, key = webKey) => { const a = Buffer.from(s ?? ""), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
 const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith(cookie + "=") && isKey(c.slice(cookie.length + 1), browserKey));
 // フックと nrt コマンドは、自分だけが開けるソケットで話す。ポートだと、別のプログラムが先に使っていたときに合言葉や会話が渡ってしまう
@@ -634,6 +638,12 @@ async function serve(req, res) {
       return res.writeHead(303, { location: "/", "set-cookie": `${cookie}=${browserKey}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
     }
     // フックと nrt コマンドは合言葉をヘッダーで、ブラウザは Cookie で送る
+    const play = url.pathname === "/api/audio" ? url.searchParams.get("play") : null;
+    if (req.method === "GET" && (play != null || url.pathname === "/api/speech-events")) {
+      if (!isKey(req.headers["x-nrt"], speechKey)) return end(401);
+      if (play == null) return speech.listen(res);
+      const b = speech.sounds.get(Number(play)); return b ? res.writeHead(200, { "content-type": "audio/wav", "cache-control": "no-store" }).end(b) : end(404);
+    }
     if (["/hook", "/api/ping", "/api/stop", "/api/status"].includes(url.pathname) ? !isKey(req.headers["x-nrt"]) : !hasCookie(req))
       return res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。');
     if (req.method === "GET") {
@@ -659,13 +669,14 @@ async function serve(req, res) {
       }
       if (url.pathname === "/api/live") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-        if (device) { tell({ type: "taken" }); release(current); device.end(); }
+        if (device) { tell({ type: "taken" }); release(current); device.end(); speech.cut(); }
         uttering.clear();
         device = res; watching = true; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
         settle({ type: "ready", version, key: !!apiKey(), client: current?.client ?? null }, current?.missed || !settled);
+        tell({ type: "listeners", on: speech.on });
         if (current) current.missed = false;
-        res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
+        res.on("close", () => { if (device === res) { release(current); speech.cut(); device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
         return;
       }
       return end(404);
@@ -748,6 +759,18 @@ async function serve(req, res) {
       return await submit(it.s, it.text, it.spoken);
     }
     if (url.pathname === "/api/partial") { const pcm = await body(req, 2e6); peek(url.searchParams.get("u"), pcm.subarray(0, pcm.length & ~1)); return end(204); }
+    if (url.pathname === "/api/speech") { // 画面から。再生の予約・終わり・中断
+      const m = JSON.parse(await body(req, 1e5));
+      if (m.t === "made") speech.ready(m.play, m.id, audios.get(m.id)); // サーバーで作った声
+      if (m.t === "scheduled") speech.scheduled(m.play, m.id, m.at);
+      if (m.t === "ended") speech.ended(m.play);
+      if (m.t === "cut") speech.cut(m.plays ?? [], m.at);
+      return end(204);
+    }
+    if (url.pathname === "/api/speech-sound") { // 画面の中で作った声（WAV）
+      const wav = await body(req, 20e6); if (wav.subarray(0, 4).toString("latin1") !== "RIFF") return end(415);
+      speech.ready(Number(url.searchParams.get("play")), Number(url.searchParams.get("id")), wav); return end(204);
+    }
     if (url.pathname === "/api/cancel") { cancel(); return end(204); }
     if (url.pathname === "/api/segment") {
       const u = url.searchParams.get("u"), began = uttering.get(u); uttering.delete(u);
@@ -775,6 +798,7 @@ function ready() {
   log(`http://localhost:${port}/`);
   // プラグインのフックに、送り先と合言葉を知らせる（curl の設定ファイルの形）
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });
+  writeFileSync(speechFile, `x-nrt: ${speechKey}\n`, { mode: 0o600 });
   own();
   (async () => { for (;;) { await sleep(1000); await watchOwner().catch((e) => log("owner", e.message)); } })();
   let last = "", born; try { [last, born] = readFileSync(currentFile, "utf8").split("\n"); } catch { /* まだ選んでいない */ }
