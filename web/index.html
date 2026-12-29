@@ -58,7 +58,7 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 </style>
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
-<div id="view"><main id="log"><div id="list"></div><div id="hint" hidden><button class="m me draft">マイクはオフです。押すと話せます</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
+<div id="view"><main id="log"><div id="list"></div><div id="hint" hidden><button class="m me draft">マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
 <footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
 <small><span>声: <select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select>・話した声は外（Vercel・Microsoft）で文字にします</span><button id="spend" hidden></button></small></footer>
 <dialog id="stats" aria-label="使った金額"><h2>使った金額</h2><dl></dl><div class="wide"><table><thead><tr><th>日付<th>聞き取り<th>判定<th>合計<th>回数<th>話した時間</thead><tbody></tbody></table></div><p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p><form method="dialog"><button>閉じる</button></form></dialog>
@@ -198,7 +198,7 @@ function show(t, code, main) {
 function rest() {
   clearTimeout(idle);
   if (!on) return;
-  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクは切。押すと話せます →"); else state("listen", "聞いています");
+  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクはオフ"); else state("listen", "聞いています");
 }
 /** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
 function hearing(t, words) { state("hear", t); if (words != null) sketch(words); clearTimeout(idle); idle = setTimeout(rest, 8000); }
