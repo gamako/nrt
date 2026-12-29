@@ -18,7 +18,7 @@ const WORDS = ["", "一つ目です。", "二つ目です。", "えっと、", "
 const FAKE = `const real = fetch; globalThis.fetch = async (url, o) => {
   if (!String(url).startsWith("https://ai-gateway")) return real(url, o);
   const b = JSON.parse(o.body), json = (x) => new Response(JSON.stringify(x));
-  if (String(url).includes("transcription")) return json({ text: ${JSON.stringify(WORDS)}[Buffer.from(b.audio, "base64")[44]] });
+  if (String(url).includes("transcription")) { const ids = [...Buffer.from(b.audio, "base64").subarray(44)].filter((x, i, a) => x !== a[i - 1]); return json({ text: ids.map((x) => ${JSON.stringify(WORDS)}[x]).join("") + (ids.length > 1 ? "（聞き直し）" : "") }); }
   const thinking = JSON.parse(b.stateParts[0].text).user_words_so_far.endsWith("、") ? 1 : 0;
   return json({ answers: { finished: { probability: 1 }, addressed: { probability: 1 }, thinking: { probability: thinking } } });
 };`;

@@ -49,6 +49,11 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await say(3); await more("もう一度考え中", "waiting", waits + 1); assert.equal((await post("/api/cancel")).status, 204); await more("ボタンで取り消し", "cancelled", 1);
   await say(1); await more("次の言葉", "sent", sents); assert.equal(last("sent").text, "一つ目です。"); assert.ok(!/えっと|今のなし/.test(typed().slice(before)));
 
+  // 息つぎで分かれた言葉は、つなげて全体を聞き直す。話している途中の声は、画面に出すだけで渡さない
+  const sents2 = count("sent"); await say(3); await more("続きを待つ", "waiting", waits + 2); await say(1); await more("聞き直した言葉", "sent", sents2); assert.equal(last("sent").text, "えっと、一つ目です。（聞き直し）");
+  await post("/api/start?u=long&client=aa"); await post("/api/partial?u=long", Buffer.alloc(40000, 2)); await until("途中の言葉", () => last("heard").text === "二つ目です。");
+  await post("/api/partial?u=nobody", Buffer.alloc(40000, 1)); await post("/api/cancel"); await more("途中で取り消し", "cancelled", 2); assert.equal(count("sent"), sents2 + 1); assert.equal(last("heard").text, "二つ目です。");
+
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
   const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));

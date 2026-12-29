@@ -206,7 +206,7 @@ function rest() {
   if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクはオフ"); else state("listen", "聞いています");
 }
 /** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
-function hearing(t, words) { state("hear", t); sketch(words); clearTimeout(idle); idle = setTimeout(rest, 8000); }
+function hearing(t, words) { state("hear", t); sketch(words); clearTimeout(idle); if (!talking) idle = setTimeout(rest, 8000); }
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "x-nrt": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
 function playing() { ear?.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
@@ -499,6 +499,7 @@ async function send(blob) { const r = await post("/api/segment?u=" + utter, blob
 let worklet = null, micId = 0;
 /** 話している途中の言葉を捨てる。まだ話していたら、そのひと続きが終わるまで捨てる */
 let dropped = false;
+let nextPeek = 0; // 話し続けている間は、途中の声も送って文字を出す。次に送る長さ（32 ms ごとの数）。初めは 2.5 秒、後は 3 秒ごとで、長くなるほど間をあける
 function cancel() { if (!draft && !talking) return; dropped = talking; unsketch(); pcm = []; unsure = false; post("/api/cancel"); }
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing && !$("stats").open) cancel(); });
 /** 声を見分ける別スレッド。用意ができるまで待つ */
@@ -511,8 +512,8 @@ const listen = () => earReady ??= new Promise((ok, no) => {
     if (data.type === "ready") return ok();
     if (data.type === "error") return fail(data.text);
     if (!mic || data.n !== micId) return; // 止めた後に届いた分は使わない
-    if (data.type === "sound") return void pcm.push(data.pcm);
-    if (data.type === "start") { talking = true; dropped = false; pcm = []; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
+    if (data.type === "sound") { pcm.push(data.pcm); if (!dropped && pcm.length >= nextPeek) { nextPeek = pcm.length + Math.max(94, pcm.length >> 2); fetch("/api/partial?u=" + utter, { method: "POST", headers: { "x-nrt": "1" }, body: new Blob(pcm) }).catch(() => {}); } return; }
+    if (data.type === "start") { talking = true; dropped = false; pcm = []; nextPeek = 78; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
     else if (dropped) { talking = dropped = false; pcm = []; rest(); }
     else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
   };

@@ -272,23 +272,46 @@ async function enter(s, text, still = () => true) {
     }
   }
 }
+// 渡す前の言葉（words）は、音も取っておく。息つぎの後の声が来たら、前の音とつなげて全体を聞き直す（前後が分かるほうが正確になるため）。
+// 長くなったら（40 秒）、それまでの文字は決まりにして（fixed）、そこからの音だけをつなげる
+const LONG = 40 * 32000;
+let sound = [], fixed = "";
+function forgetWords() { words = fixed = ""; sound = []; to = null; }
+/** 続きの声を聞き取る。声が無ければ ""。alone はその声だけの言葉、all は渡す前の言葉の全体 */
+async function hearMore(pcm, s) {
+  const joined = [...sound, pcm], again = sound.length > 0 && joined.reduce((n, x) => n + x.length, 0) <= LONG;
+  const [alone, whole] = await Promise.all([hear(pcm, s), again ? hear(Buffer.concat(joined), s).catch((e) => { log("rehear", e.message); return ""; }) : ""]);
+  if (!alone) return { alone };
+  const before = words.slice(fixed.length);
+  // 聞き直しで大きく減ったときは、言葉が抜けたとみて、つなげただけのものを使う
+  if (again && whole.length >= (before.length + alone.length) * 0.6) return { alone, all: fixed + whole, keep: () => { sound = joined; } };
+  return { alone, all: words + alone, keep: () => { fixed = words; sound = [pcm]; } };
+}
+let peeking = false;
+/** 話している途中の声を、画面に出すためだけに聞き取る。渡す言葉は、途切れてから聞き直す */
+async function peek(u, pcm) {
+  const began = uttering.get(u), mine = cancels;
+  if (peeking || !began?.s || pcm.length < 32000) return;
+  peeking = true;
+  try { const text = await hear(pcm, began.s); if (text && mine === cancels && uttering.has(u) && (!to || to === began.s)) tellTo(began.s, { type: "heard", text: words + text }); } catch (e) { log("peek", e.message); } finally { peeking = false; }
+}
 /** まだ渡していない言葉と、話している途中の声を捨てる */
 let cancels = 0;
-function cancel() { cancels++; words = ""; to = null; segments.length = 0; uttering.clear(); speaking = 0; tell({ type: "cancelled" }); }
+function cancel() { cancels++; forgetWords(); segments.length = 0; uttering.clear(); speaking = 0; tell({ type: "cancelled" }); }
 /** たまっている言葉を、話していた相手に渡す */
 async function flush() {
-  const s = to, text = words, when = spoken; words = ""; to = null;
+  const s = to, text = words, when = spoken; forgetWords();
   if (addressed) await submit(s, text, when); else ignore(s, text, when);
 }
 (async () => {
   for (;;) {
     await sleep(30);
     if (segments.length) {
-      let text;
+      let text, more;
       const { pcm, s, ...when } = segments.shift();
       if (words && to !== s) await flush(); // 別の相手への言葉とは、つなげない
       hearing = true; const mine = cancels;
-      try { text = await hear(pcm, s); } catch (e) { fail("聞き取れませんでした", e); continue; } finally { hearing = false; }
+      try { more = await hearMore(pcm, s); text = more.alone; } catch (e) { fail("聞き取れませんでした", e); continue; } finally { hearing = false; }
       if (mine !== cancels) continue;
       if (!text) {
         // 通知音などの物音だった。話の途中でなければ、止めた文を読み直させる
@@ -303,7 +326,7 @@ async function flush() {
       }
       if (words && isCancel(text)) { cancel(); continue; } // 話しかけの言葉としての「取り消して」は、相手に渡す
       spoken = words ? { ...spoken, to: when.to } : when;
-      words += text; to = s;
+      more.keep(); words = more.all; to = s;
       tellTo(s, { type: "heard", text: words });
       if (isSpeaking()) continue;
       if (isStop(words)) { addressed = true; deadline = 0; continue; }
@@ -530,7 +553,7 @@ async function serve(req, res) {
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
         settle({ type: "ready", client: current?.client ?? null }, current?.missed || !settled);
         if (current) current.missed = false;
-        res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; words = ""; to = null; log("device off"); } });
+        res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
         return;
       }
       return end(404);
@@ -596,6 +619,7 @@ async function serve(req, res) {
       ignored.delete(id); end(204);
       return await submit(it.s, it.text, it.spoken);
     }
+    if (url.pathname === "/api/partial") { const pcm = await body(req, 2e6); peek(url.searchParams.get("u"), pcm.subarray(0, pcm.length & ~1)); return end(204); }
     if (url.pathname === "/api/cancel") { cancel(); return end(204); }
     if (url.pathname === "/api/segment") {
       const u = url.searchParams.get("u"), began = uttering.get(u); uttering.delete(u);
