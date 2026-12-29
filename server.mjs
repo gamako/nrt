@@ -276,10 +276,11 @@ async function enter(s, text, still = () => true) {
 // 長くなったら（20 秒。料金を抑えるため）、それまでの文字は決まりにして（fixed）、そこからの音だけをつなげる
 const LONG = 20 * 32000;
 let sound = [], fixed = "";
+let careful = false; // 途中の文字と聞き直しを使うか。画面で選ぶ。使わなければ、料金は 4 分の 1 ほど
 function forgetWords() { words = fixed = ""; sound = []; to = null; }
 /** 続きの声を聞き取る。声が無ければ ""。alone はその声だけの言葉、all は渡す前の言葉の全体 */
 async function hearMore(pcm, s) {
-  const joined = [...sound, pcm], again = sound.length > 0 && joined.reduce((n, x) => n + x.length, 0) <= LONG;
+  const joined = [...sound, pcm], again = careful && sound.length > 0 && joined.reduce((n, x) => n + x.length, 0) <= LONG;
   const [alone, whole] = await Promise.all([hear(pcm, s), again ? hear(Buffer.concat(joined), s).catch((e) => { log("rehear", e.message); return ""; }) : ""]);
   if (!alone) return { alone };
   const before = words.slice(fixed.length);
@@ -291,7 +292,7 @@ let peeking = false;
 /** 話している途中の声を、画面に出すためだけに聞き取る。渡す言葉は、途切れてから聞き直す */
 async function peek(u, pcm) {
   const began = uttering.get(u), mine = cancels;
-  if (peeking || !began?.s || pcm.length < 32000) return;
+  if (!careful || peeking || !began?.s || pcm.length < 32000) return;
   peeking = true;
   try { const text = await hear(pcm, began.s); if (text && mine === cancels && uttering.has(u) && (!to || to === began.s)) tellTo(began.s, { type: "heard", text: words + text }); } catch (e) { log("peek", e.message); } finally { peeking = false; }
 }
@@ -600,6 +601,7 @@ async function serve(req, res) {
       maker = want; return end(204);
     }
     if (url.pathname === "/api/watch") { watching = url.searchParams.get("on") === "1"; return end(204); }
+    if (url.pathname === "/api/careful") { careful = url.searchParams.get("on") === "1"; return end(204); }
     if (url.pathname === "/api/quiet") {
       quiet = url.searchParams.get("on") === "1";
       if (quiet) { epoch++; queue = []; making = null; } // 読み残しは捨てる。画面では読めるので cut は知らせない
