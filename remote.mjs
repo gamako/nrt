@@ -25,6 +25,7 @@ const TEXTS = ["hook_event_name", "session_id", "transcript_path", "agent_id", "
 function cleanHook(h) {
   const out = { final: h.final === true, tool_input: isObject(h.tool_input) ? h.tool_input : {} };
   for (const k of TEXTS) if (typeof h[k] === "string") out[k] = h[k];
+  if (out.delta) out.delta = out.delta.slice(0, 50000); // 本物は数行ずつ届く
   if (Number.isInteger(h.index)) out.index = h.index;
   return out;
 }

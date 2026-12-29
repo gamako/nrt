@@ -25,12 +25,13 @@ export class State {
 }
 /** この機械で動いている Claude Code */
 export class Session extends State {
-  constructor({ client, cwd, pid, born, terminal, env, file, plain = false, transcript = "" }) {
+  constructor({ client, cwd, pid, born, terminal, env, file, plain = false, transcript = "", guard = () => {} }) {
     super(); Object.assign(this, { client, cwd, pid, file, plain, transcript, env });
     // 登録したときと起動時刻が違えば、番号が使い回された別のプロセス
     this.born = bornAtSync(pid); if (!this.born || (born && born !== this.born)) throw new Error("gone");
     const [kind, ...place] = terminal.split(" ");
     this.terminal = open({ kind, id: place.join(" ") }, () => this.turn, env, async () => {
+      guard(); // 中継が、ほかの中継に譲ったときに止める
       if (this.born !== await bornAt(pid)) throw new Error("相手の Claude Code が終わっています");
     });
   }
@@ -65,7 +66,7 @@ const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) 
 export class Sessions {
   list = new Map();
   skipped = new Map(); // 話せないと分かった登録ファイル → 更新時刻
-  constructor(dir, plainDir, { alive = running, plain = readPlain } = {}) { Object.assign(this, { dir, plainDir, alive, plain }); }
+  constructor(dir, plainDir, { alive = running, plain = readPlain, guard } = {}) { Object.assign(this, { dir, plainDir, alive, plain, guard }); }
   /** 登録ファイルを読み直す。終わったものはファイルも消す。増えたものと減ったものを返す */
   scan() {
     const added = [], removed = [];
@@ -86,7 +87,7 @@ export class Sessions {
         if (this.list.has("p" + pid) || this.skipped.get(file) === time) continue;
         const found = this.plain(file, pid);
         if (!found) { this.skipped.set(file, time); continue; }
-        const s = new Session(found); this.list.set(s.client, s); added.push(s);
+        const s = new Session({ ...found, guard: this.guard }); this.list.set(s.client, s); added.push(s);
       } catch (e) { if (e.message === "gone") rmSync(file, { force: true }); }
     }
     for (const s of this.list.values()) if (!s.host && !this.alive(s.pid)) {

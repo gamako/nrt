@@ -12,7 +12,7 @@ process.umask(0o077);
 const base = homedir() + "/.local/state/nrt", plainDir = base + "/plain", serverFile = plainDir + "/server", socketFile = `${base}/relay-${process.pid}.sock`;
 const pasteDir = homedir() + "/.cache/nrt/pastes", PASTE = /^\d+\.(png|jpeg|gif|webp|txt)$/;
 const key = randomBytes(24).toString("base64url"), pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${key}"\n`;
-const sessions = new Sessions(base + "/none", plainDir); // nrt claude で起動したものは扱わない
+const sessions = new Sessions(base + "/none", plainDir, { guard: () => mustOwn() }); // nrt claude で起動したものは扱わない
 const out = (m) => send(process.stdout, m);
 let beat = Date.now(), mine = null, leaving = false, count = 0;
 const waiting = new Map(); // 手元の返事を待っているフック
@@ -31,6 +31,7 @@ setInterval(() => { if (Date.now() - beat > 30000) leave(); }, 1000);
 
 /** フックの送り先が、まだ自分か */
 const own = () => { try { return readFileSync(serverFile, "utf8") === pointer; } catch { return false; } };
+const mustOwn = () => { if (leaving || !own()) throw new Error("向こうで別の nrt が動き始めました"); };
 function scan() {
   if (leaving) return;
   // ほぼ同時に始まった別の中継に送り先を書き換えられたら、譲る（フックは後のほうに届く）
@@ -54,7 +55,7 @@ const DO = {
 async function call({ n, c, act, a }) {
   try {
     const s = sessions.get(c); if (!s) throw new Error("相手の Claude Code が終わっています");
-    if (leaving || !own()) throw new Error("向こうで別の nrt が動き始めました");
+    mustOwn();
     if (!Object.hasOwn(DO, act)) throw new Error("知らない頼みです: " + act);
     out({ t: "result", n, v: await DO[act](s, ...a) });
   } catch (e) { out({ t: "result", n, e: e.message }); }

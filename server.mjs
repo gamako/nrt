@@ -98,9 +98,9 @@ const tellList = () => tell({ type: "list", ...listing() });
 /** 選んでいる相手の会話を読んでから、画面に出す */
 async function settle(message, read = true) {
   const s = current, mine = ++settling; settled = false;
-  let items;
-  for (let i = 0, n; s && read && i < 10 && n !== s.said; i++) { // 読んでいる間に発言が終わったら、それも入るように読み直す
-    n = s.said; items = await past(s);
+  let items; const until = Date.now() + 5000; // 読むのが遅くても、許可の確認などを待たせない
+  for (let i = 0, n; s && Date.now() < until && read && i < 10 && n !== s.said; i++) { // 読んでいる間に発言が終わったら、それも入るように読み直す
+    n = s.said; items = await Promise.race([past(s), sleep(until - Date.now()).then(() => items ?? [{ note: "前の会話を読むのに時間がかかっています" }])]);
     if (mine !== settling) return; // 読んでいる間に、相手か画面が替わった
   }
   settled = true; tell({ ...message, items }); tellCurrent();
@@ -518,7 +518,7 @@ async function serve(req, res) {
         uttering.clear();
         device = res; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
-        settle({ type: "ready", client: current?.client ?? null }, current?.missed);
+        settle({ type: "ready", client: current?.client ?? null }, current?.missed || !settled);
         if (current) current.missed = false;
         res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; words = ""; to = null; log("device off"); } });
         return;
