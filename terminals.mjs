@@ -1,12 +1,13 @@
 // Claude Code が動いている端末へ、文字とキーを送る。端末の道具（herdr・Herdr Core・Rex・tmux）の違いは、ここだけに置く。
 // 道具を足すときは KINDS に 1 つ足す。どの道具の中でもないときは、wrap.mjs を挟んで直接差し込む（wrap）
 import { execFile, execFileSync } from "node:child_process";
+import { renameSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 
-/** コマンドを実行して出力を返す。input は標準入力に渡す */
-const run = (file, args, { input, timeout = 10000 } = {}) => new Promise((ok, no) => {
-  const p = execFile(file, args, { timeout }, (e, out, err) => (e ? no(new Error((err || out || e.message).slice(0, 200))) : ok(out)));
+/** コマンドを実行して出力を返す。input は標準入力に渡す。env は Claude Code のいる端末のもの（サーバーは別の端末から起動されていることがある） */
+const runIn = (env) => (file, args, { input, timeout = 10000 } = {}) => new Promise((ok, no) => {
+  const p = execFile(file, args, { timeout, env }, (e, out, err) => (e ? no(new Error((err || out || e.message).slice(0, 200))) : ok(out)));
   p.stdin.on("error", () => {}); p.stdin.end(input);
 });
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -16,6 +17,8 @@ const ask = (socketPath, body) => new Promise((ok, no) => {
   const q = http.request({ socketPath, method: body == null ? "GET" : "POST", timeout: 5000 }, (r) => { let t = ""; r.setEncoding("utf8").on("data", (c) => { t += c; }).on("end", () => ok(t)); });
   q.on("timeout", () => q.destroy(new Error("wrap の返事がありません"))).on("error", no).end(body);
 });
+/** 端末の道具を外から動かすのに要る環境変数だけを残す */
+export const terminalEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => /^(PATH|HOME|USER|SHELL|LANG|LC_ALL|TMPDIR|XDG_\w+|NRT_HC|TMUX\w*|(HERDR|HC|REX)_\w+)$/.test(k)));
 const BYTES = { esc: "\x1b", enter: "\r" };
 
 /** env: 自分の場所が入る環境変数。process: 親をたどって見分けるための、道具のサーバーの名前。
@@ -24,7 +27,7 @@ const BYTES = { esc: "\x1b", enter: "\r" };
 export const KINDS = {
   herdr: {
     env: "HERDR_PANE_ID", process: /^herdr$/,
-    make: (id, bin = process.env.HERDR_BIN_PATH || "herdr") => ({
+    make: (id, run, { HERDR_BIN_PATH: bin = "herdr" }) => ({
       submit: (text) => run(bin, ["agent", "prompt", id, text]),
       keys: (...k) => run(bin, ["agent", "send-keys", id, ...k]),
       status: async () => JSON.parse(await run(bin, ["agent", "get", id])).result.agent.agent_status,
@@ -32,7 +35,7 @@ export const KINDS = {
   },
   "herdr-core": {
     env: "HC_TERMINAL_ID", process: /^(herdr-core|hc)$/,
-    make: (id, bin = process.env.NRT_HC || "hc") => ({
+    make: (id, run, { NRT_HC: bin = "hc" }) => ({
       submit: (text) => run(bin, ["send", id, text], { timeout: 70000 }), // 人が打ちかけの文を、最長 60 秒待つ
       keys: (...k) => run(bin, ["keys", id, ...k]),
       screen: () => run(bin, ["read", id]),
@@ -40,7 +43,7 @@ export const KINDS = {
   },
   rex: {
     env: "REX_BLOCK", process: /^rex$/,
-    make: (id) => ({
+    make: (id, run) => ({
       paste: (text) => run("rex", ["send", "-b", id], { input: `\x1b[200~${text}\x1b[201~` }),
       keys: (...k) => run("rex", ["send-key", "-b", id, ...k.map((x) => (x === "esc" ? "escape" : x))]),
       screen: () => run("rex", ["capture", "-b", id, "--trim"]),
@@ -48,7 +51,7 @@ export const KINDS = {
   },
   tmux: {
     env: "TMUX_PANE", process: /^tmux(: server)?$/,
-    make: (id) => ({
+    make: (id, run) => ({
       paste: async (text) => { const b = "nrt-" + process.pid; await run("tmux", ["load-buffer", "-b", b, "-"], { input: text }); await run("tmux", ["paste-buffer", "-p", "-d", "-b", b, "-t", id]); },
       keys: (...k) => run("tmux", ["send-keys", "-t", id, ...k.map((x) => ({ esc: "Escape", enter: "Enter" })[x] ?? x.replace("ctrl+", "C-"))]),
       screen: () => run("tmux", ["capture-pane", "-p", "-t", id]),
@@ -83,8 +86,8 @@ function parents(pid) {
 export const isDialog = (screen) => /^\s*[│|]?\s*❯\s*\d+\.\s|Esc to cancel|Enter to (confirm|select)/im.test(screen.trimEnd().split("\n").slice(-25).join("\n"));
 
 /** 送り先。busy は、道具が作業中かどうかを教えてくれないときに使う（フックで知ったもの） */
-export function open({ kind, id }, busy) {
-  const t = KINDS[kind].make(id);
+export function open({ kind, id }, busy, env = process.env) {
+  const t = KINDS[kind].make(id, runIn(env), env);
   const blocked = async () => (t.status ? (await t.status()) === "blocked" : isDialog(await t.screen()));
   return {
     name: `${kind} ${id}`, keys: t.keys, blocked,
@@ -101,8 +104,11 @@ export function open({ kind, id }, busy) {
   };
 }
 
-// nrt から: 送り先を「道具 番号」の形で出す。引数は、どの道具の中でもないときに使うソケットの場所
+// nrt から: 自分を登録するファイルを書いて、送り先を「道具 番号」の形で出す。引数は、登録ファイルの場所、どの道具の中でもないときに使うソケットの場所、nrt の番号
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const t = choose(parents(process.ppid), process.env) ?? { kind: "wrap", id: process.argv[2] };
+  const t = choose(parents(process.ppid), process.env) ?? { kind: "wrap", id: process.argv[3] };
+  const file = process.argv[2]; // nrt は後で claude（か wrap.mjs）になる（exec）ので、その番号で終わりを見張れる
+  writeFileSync(file + ".new", JSON.stringify({ cwd: process.cwd(), pid: Number(process.argv[4]), terminal: `${t.kind} ${t.id}`, env: terminalEnv(process.env) }), { mode: 0o600 });
+  renameSync(file + ".new", file);
   console.log(`${t.kind} ${t.id}`);
 }

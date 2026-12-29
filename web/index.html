@@ -48,8 +48,11 @@ dialog h2{font-size:1.1rem;margin:0 0 .6rem}dl{display:flex;flex-wrap:wrap;gap:.
 .dim{color:var(--dim);font-size:.8rem}dialog form{text-align:right}
 small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;color:var(--dim);font-size:.75rem;line-height:1.5;margin-top:.2rem}
 @media(prefers-reduced-motion:reduce){#orb i{animation:none!important;transform:none}}
+#who{display:flex;gap:.4rem;overflow-x:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}#who[hidden]{display:none}
+#who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}#who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
 </style>
 <body data-state="off">
+<nav id="who" aria-label="話す相手" hidden></nav>
 <div id="view"><main id="log"><div id="list"></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
 <footer><div id="tray" hidden></div><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go">声で話す</button></div>
 <small><span>声: <select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select>・話した声は外（Vercel・Microsoft）で文字にします</span><button id="spend" hidden></button></small></footer>
@@ -186,7 +189,7 @@ function show(t, code, main) {
 function rest() {
   clearTimeout(idle);
   if (!on) return;
-  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (muted) state("mute", "マイクを止めています"); else state("listen", "聞いています");
+  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクを止めています"); else state("listen", "聞いています");
 }
 /** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
 function hearing(t, words) { state("hear", t); if (words != null) sketch(words); clearTimeout(idle); idle = setTimeout(rest, 8000); }
@@ -229,9 +232,31 @@ function play(id, span, own) {
     nodes.push(n); playing(); n.onended = () => { finish(); nodes = nodes.filter((x) => x !== n); playing(); };
   }).catch((e) => { finish(); if (mine === round) add("bad", "鳴らせませんでした: " + e.message); });
 }
+/** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
+let client, choosing = false; // 今、会話を出している相手
+function who(items) {
+  choosing = !items.some((x) => x.current);
+  $("who").hidden = !items.length || (items.length === 1 && !choosing);
+  $("who").replaceChildren(...items.map((x) => {
+    const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
+    b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
+    b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) add("bad", "この相手は、もう終わっています。"); };
+    return b;
+  }));
+  busy = items.find((x) => x.current)?.working ?? false;
+  if (document.body.dataset.state !== "hear") rest();
+}
+/** 会話の表示を空にする。別の相手の会話を出す前に使う */
+function clear() {
+  unsketch(); spans.clear(); hush(); cutoff = reply = shown = null; $("list").replaceChildren(); far();
+}
 const got = {
+  list: (m) => who(m.items),
+  switch: (m) => { clear(); client = m.client; lay(m.items); rest(); },
+  gone: () => { unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", "この Claude Code は終わりました"); },
+  nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
-  ready: () => { unsketch(); cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
+  ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
   sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); for (const x of m.pastes ?? []) put(pasted(x), p); if (m.queued && !note) waitTurn(p); rest(); },
@@ -320,9 +345,13 @@ async function loadPast() {
   const empty = () => !$("list").querySelector(".me,.ai");
   if (loading || !empty()) return;
   loading = true;
-  const items = await fetch("/api/history").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const past = await fetch("/api/history").then((r) => r.json()).catch(() => null);
   loading = false;
-  if (!items.length || !empty()) return;
+  if (!past || !empty() || (client !== undefined && client !== past.client)) return; // 読んでいる間に切り替わった
+  client = past.client; lay(past.items);
+}
+function lay(items) {
+  if (!items.length) return;
   for (const x of items) {
     reply = shown = null;
     if (x.note) add("note", x.note);
@@ -427,12 +456,12 @@ async function start() {
     $("mute").hidden = $("quiet").hidden = false; showMute(); showQuiet();
     live = new EventSource("/api/live");
     live.onmessage = (e) => { const m = JSON.parse(e.data); got[m.type]?.(m); };
-    live.onerror = () => state("bad", "つなぎ直しています（claude が終わっているかもしれません）");
+    live.onerror = () => state("bad", "つなぎ直しています（nrt のサーバーが止まっているかもしれません）");
     wake = await navigator.wakeLock?.request("screen").catch(() => {});
   } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }
 }
 function stop() {
-  on = busy = muted = false; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
+  on = busy = muted = choosing = false; $("who").hidden = true; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
   live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています");
 }
 $("go").onclick = () => (on ? stop() : start());

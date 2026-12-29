@@ -1,6 +1,6 @@
 #!/bin/bash
 # 声で話せる Claude Code を起動する。引数はそのまま claude に渡す
-# nrt key は Vercel AI Gateway の API キーの登録、nrt url は画面の URL の表示
+# nrt key は Vercel AI Gateway の API キーの登録、nrt url は画面の URL の表示、nrt stop はサーバーを止める
 set -eu
 here=$(dirname "$(readlink -f "$0")")
 export NRT_KEY_FILE=${NRT_KEY_FILE:-$HOME/.config/nrt/vercel-key}
@@ -27,25 +27,41 @@ export NRT_PORT=${NRT_PORT:-8790}
 NRT_WEB_KEY=$(cat "$NRT_STATE/web-key")
 url="http://localhost:$NRT_PORT/?key=$NRT_WEB_KEY"
 if [ "${1:-}" = url ]; then echo "$url"; exit; fi
-[ -s "$NRT_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
-# 声の言葉を入力する先。tmux などの中なら自分のいるペイン、どれの中でもなければ、claude との間に wrap.mjs を挟む
-socket=$NRT_STATE/input-$NRT_PORT.sock
-NRT_TERMINAL=$(node "$here/terminals.mjs" "$socket")
-wrap=(); case $NRT_TERMINAL in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
-export NRT_TERMINAL
-# 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
-export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
-(umask 077; mkdir -p "$NRT_PASTES")
-if (exec 3<>"/dev/tcp/127.0.0.1/$NRT_PORT") 2>/dev/null; then
-    echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1
-fi
 # 合言葉は、ほかの人にも見えるコマンドの引数には書かず、環境変数とファイルで渡す
 export NRT_WEB_KEY
 (umask 077; echo "x-nrt: $NRT_WEB_KEY" >"$NRT_STATE/hook-header")
-# この後 exec するので、$$ が claude の番号になる。claude が終われば server も終わる
-NRT_OWNER=$$ node "$here/server.mjs" >>"$NRT_STATE/nrt.log" 2>&1 </dev/null &
-hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-nrt":"$NRT_WEB_KEY"},"allowedEnvVars":["NRT_WEB_KEY"],"timeout":%s}]}]' "$NRT_PORT" "$1"; }
+# 自分のサーバーなら 200。誰もいなければ 000、合言葉の違うサーバーや別のプログラムなら、それ以外になる
+ask() { curl -s -m 3 -o /dev/null -w '%{http_code}' -H @"$NRT_STATE/hook-header" "$@" || true; }
+api=http://127.0.0.1:$NRT_PORT/api
+if [ "${1:-}" = stop ]; then
+    case $(ask "$api/ping") in
+        200) ask -X POST "$api/stop" >/dev/null; echo "止めました" ;;
+        000) echo "動いていません" ;;
+        *) echo "ポート $NRT_PORT で動いているのは、この nrt のサーバーではありません" >&2; exit 1 ;;
+    esac
+    exit
+fi
+[ -s "$NRT_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
+# 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
+export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
+(umask 077; mkdir -p "$NRT_PASTES")
+# サーバーは 1 つだけ動かし、どの nrt からも使う。この端末を閉じても残るように、端末から切り離して起動する
+case $(ask "$api/ping") in
+    200) ;;
+    000) node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
+        require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log" ;;
+    *) echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1 ;;
+esac
+# この Claude Code の番号。サーバーは、これでどの相手かを見分ける
+NRT_CLIENT=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n'); export NRT_CLIENT
+# 声の言葉を入力する先。tmux などの中なら自分のいるペイン、どれの中でもなければ、claude との間に wrap.mjs を挟む
+(umask 077; mkdir -p "$NRT_STATE/sessions")
+socket=$NRT_STATE/input-$NRT_CLIENT.sock
+# この後 exec するので、$$ が claude（か wrap.mjs）の番号になる。サーバーは、これで終わりを知る
+terminal=$(node "$here/terminals.mjs" "$NRT_STATE/sessions/$NRT_CLIENT.json" "$socket" $$)
+wrap=(); case $terminal in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
+hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-nrt":"$NRT_WEB_KEY","x-nrt-client":"$NRT_CLIENT"},"allowedEnvVars":["NRT_WEB_KEY","NRT_CLIENT"],"timeout":%s}]}]' "$NRT_PORT" "$1"; }
 # 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す。server の用意ができるまで少し待つ
-begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NRT_STATE/hook-header\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NRT_PORT")
+begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NRT_STATE/hook-header\\" -H \\"x-nrt-client: $NRT_CLIENT\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NRT_PORT")
 settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NRT_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
 exec ${wrap[@]+"${wrap[@]}"} claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion

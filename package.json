@@ -11,6 +11,7 @@
   "files": [
     "nrt",
     "server.mjs",
+    "sessions.mjs",
     "text.mjs",
     "terminals.mjs",
     "wrap.mjs",
