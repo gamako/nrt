@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Reader, answer, history, imageType, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, history, imageType, isCancel, isNow, isStop, operation, summary, typed, voiceTag } from "./text.mjs";
 import { choose } from "./terminals.mjs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
@@ -25,6 +25,7 @@ test("許可の確認中の返事", () => {
 });
 test("止める・入力の形", () => {
   assert.ok(isStop("ストップ。")); assert.ok(!isStop("ストップウォッチを作って"));
+  for (const s of ["今のなし。", "キャンセル", "取り消して。"]) assert.ok(isCancel(s)); assert.ok(!isCancel("さっきのコミットを取り消して"));
   for (const s of ["今すぐ。", "すぐ渡して", "今すぐ送って。"]) assert.ok(isNow(s)); assert.ok(!isNow("今すぐ直して"));
   assert.equal(typed("/clear\nして"), "clear して"); assert.equal(typed("! rm"), "rm");
 });

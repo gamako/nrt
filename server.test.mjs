@@ -42,6 +42,13 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await post("/api/attach?client=aa&name=a.csv", "1,2"); assert.equal((await post("/api/type?client=aa", "")).status, 204);
   await until("添付だけ", () => /%1 \[ファイル \S+-a\.csv\]\n/.test(typed())); await until("添付だけの表示", () => last("sent")?.text === "" && last("sent").pastes[0].name === "a.csv" && last("pastes").items.length === 0);
 
+  // 渡す前の言葉は、声でも、画面のボタンでも捨てられる。後の言葉にはつながらない
+  const count = (type) => got.filter((m) => m.type === type).length, more = (what, type, n) => until(what, () => count(type) === n + 1);
+  const before = typed().length, waits = count("waiting"), sents = count("sent");
+  await say(3); await more("考え中", "waiting", waits); await say(7); await more("声で取り消し", "cancelled", 0);
+  await say(3); await more("もう一度考え中", "waiting", waits + 1); assert.equal((await post("/api/cancel")).status, 204); await more("ボタンで取り消し", "cancelled", 1);
+  await say(1); await more("次の言葉", "sent", sents); assert.equal(last("sent").text, "一つ目です。"); assert.ok(!/えっと|今のなし/.test(typed().slice(before)));
+
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
   const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));

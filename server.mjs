@@ -7,7 +7,7 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, rea
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PASTE, Reader, answer, imageType, isNow, isStop, operation, safeName, summary, typed, voiceTag } from "./text.mjs";
+import { PASTE, Reader, answer, imageType, isCancel, isNow, isStop, operation, safeName, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 
@@ -272,6 +272,9 @@ async function enter(s, text, still = () => true) {
     }
   }
 }
+/** まだ渡していない言葉と、話している途中の声を捨てる */
+let cancels = 0;
+function cancel() { cancels++; words = ""; to = null; segments.length = 0; uttering.clear(); speaking = 0; tell({ type: "cancelled" }); }
 /** たまっている言葉を、話していた相手に渡す */
 async function flush() {
   const s = to, text = words, when = spoken; words = ""; to = null;
@@ -284,8 +287,9 @@ async function flush() {
       let text;
       const { pcm, s, ...when } = segments.shift();
       if (words && to !== s) await flush(); // 別の相手への言葉とは、つなげない
-      hearing = true;
+      hearing = true; const mine = cancels;
       try { text = await hear(pcm, s); } catch (e) { fail("聞き取れませんでした", e); continue; } finally { hearing = false; }
+      if (mine !== cancels) continue;
       if (!text) {
         // 通知音などの物音だった。話の途中でなければ、止めた文を読み直させる
         if (!words && !segments.length && !isSpeaking() && s === current) { holdUntil = Date.now() + 700; tell({ type: "noise" }); }
@@ -297,6 +301,7 @@ async function flush() {
         if (a === "deny") { s.pending.done("deny"); continue; }
         if (a) { say(s, "許可は、画面のボタンでお願いします。"); continue; }
       }
+      if (words && isCancel(text)) { cancel(); continue; } // 話しかけの言葉としての「取り消して」は、相手に渡す
       spoken = words ? { ...spoken, to: when.to } : when;
       words += text; to = s;
       tellTo(s, { type: "heard", text: words });
@@ -304,6 +309,7 @@ async function flush() {
       if (isStop(words)) { addressed = true; deadline = 0; continue; }
       try {
         const j = await judge(words, s);
+        if (mine !== cancels) continue;
         addressed = j.addressed >= 0.35;
         // 考えているだけなら渡さずに待ち、続きの言葉とつなげる
         const think = addressed && j.thinking >= 0.6;
@@ -590,6 +596,7 @@ async function serve(req, res) {
       ignored.delete(id); end(204);
       return await submit(it.s, it.text, it.spoken);
     }
+    if (url.pathname === "/api/cancel") { cancel(); return end(204); }
     if (url.pathname === "/api/segment") {
       const u = url.searchParams.get("u"), began = uttering.get(u); uttering.delete(u);
       const pcm = await body(req, 2e6);

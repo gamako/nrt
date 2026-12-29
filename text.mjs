@@ -55,6 +55,8 @@ export function answer(s) {
 }
 export const isStop = (s) => /^(ストップ|止まって|止めて|とまって|とめて|中止)$/.test(bare(s));
 /** キューで待っている言葉を、すぐ渡す */
+/** 話している途中の言葉を、渡さずに捨てる合図 */
+export const isCancel = (s) => /^(今|いま)の(は)?(なし|無し)(で)?$|^(キャンセル(で|して)?|取り?消し(て|で)?|取消)$/.test(bare(s));
 export const isNow = (s) => /^(今)?すぐ(に)?(渡して|送って|送信(して)?|見て)$|^今すぐ$/.test(bare(s));
 /** 端末に入力する形にする。/ や ! で始まるコマンドにならないようにする */
 export const typed = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").replace(/^[\s\/!#@&]+/, "").trim();

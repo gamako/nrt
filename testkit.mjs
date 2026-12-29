@@ -14,7 +14,7 @@ export async function until(what, f, ms = 8000) {
 }
 const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 // 声の 1 バイト目で、聞き取れた言葉を決める。「、」で終わる言葉は、考えている途中と判定する
-const WORDS = ["", "一つ目です。", "二つ目です。", "えっと、", "ストップ", "重なりの一。", "重なりの二。"];
+const WORDS = ["", "一つ目です。", "二つ目です。", "えっと、", "ストップ", "重なりの一。", "重なりの二。", "今のなし。"];
 const FAKE = `const real = fetch; globalThis.fetch = async (url, o) => {
   if (!String(url).startsWith("https://ai-gateway")) return real(url, o);
   const b = JSON.parse(o.body), json = (x) => new Response(JSON.stringify(x));
