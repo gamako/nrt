@@ -64,10 +64,10 @@ test("会話の記録を、画面に出す発言に直す", () => {
     { type: "assistant", message: { content: [{ type: "thinking", thinking: "x" }] } }, { type: "user", message: { content: [{ type: "tool_result", content: "x" }] } },
     { type: "assistant", message: { content: [{ type: "text", text: "見ました。直せそうです。\n> 補足" }] } },
     { type: "attachment", attachment: { type: "queued_command", prompt: "[声 07:00:05〜07:00:06・読み上げなし] 続けて" } },
-    { type: "assistant", message: { content: [{ type: "text", text: "**はい**" }] } }, { type: "user", message: { content: "打った [画像 a]" } },
+    { type: "assistant", message: { content: [{ type: "text", text: "**はい**" }] } }, { type: "user", message: { content: "打った [画像 a]" } }, { type: "user", message: { content: "[画像 /p/1798534199390.png]" } },
   ].map((x) => JSON.stringify(x)).join("\n") + "\n{\"type\":\"user\",壊れた行";
   assert.deepEqual(history(j), [{ me: "これ見て", files: ["/p/1.png"] }, { ai: ["見ました。直せそうです。", { show: "補足", code: false }] },
-    { me: "続けて", files: [] }, { ai: [{ show: "**はい**", code: false, main: true }] }, { me: "打った [画像 a]", files: [] }]);
+    { me: "続けて", files: [] }, { ai: [{ show: "**はい**", code: false, main: true }] }, { me: "打った [画像 a]", files: [] }, { me: "", files: ["/p/1798534199390.png"] }]);
   assert.equal(history(j, 2).length, 2);
 });
 test("送り先は一番内側の道具。環境変数だけでは決めない", () => {

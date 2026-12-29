@@ -107,7 +107,7 @@ export function history(jsonl, max = 120) {
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
     const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
     if (tag) quiet = tag.includes("・読み上げなし");
-    const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章|ファイル) ([^\]]+)\]/g, (all, path) => (tag ? (files.push(path), "") : all));
+    const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章|ファイル) ([^\]]+)\]/g, (all, path) => (tag || /\/\d{13,}[.-][^/]*$/.test(path) ? (files.push(path), "") : all));
     out.push({ me, files });
   }
   return out.slice(-max);

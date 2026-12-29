@@ -38,6 +38,9 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   assert.equal((await post("/api/type?client=aa", "/compact 短く\n二行目")).status, 204); await until("打った文字", () => typed().includes("%1 /compact 短く 二行目\n"));
   assert.equal((await post("/api/type?client=aa", "ストップ")).status, 204); await until("打った言葉", () => typed().includes("%1 ストップ\n"));
   assert.equal((await post("/api/type?client=zz", "x")).status, 409);
+  assert.equal((await post("/api/type?client=aa", " ")).status, 502); // 文字も添付も無い
+  await post("/api/attach?client=aa&name=a.csv", "1,2"); assert.equal((await post("/api/type?client=aa", "")).status, 204);
+  await until("添付だけ", () => /%1 \[ファイル \S+-a\.csv\]\n/.test(typed())); await until("添付だけの表示", () => last("sent")?.text === "" && last("sent").pastes[0].name === "a.csv" && last("pastes").items.length === 0);
 
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });

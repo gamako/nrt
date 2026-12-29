@@ -243,13 +243,13 @@ async function submit(s, text, spoken) {
     if (spoken && isStop(text)) { if (s === current) drop(); await terminal.keys("esc"); tellTo(s, { type: "sent", text: "（止めました）" }); return; }
     if (spoken && isNow(text)) { await now(s); return; }
     const t = spoken ? typed(text) : text.replace(/[\p{Cc}\s]+/gu, " ").trim();
-    if (!t) return;
+    if (!t && (spoken || !s.attached.length)) return; // 添付だけなら、「送る」で送れる
     // 確認中に別の話を始めたら、確認は保留にして話を先に渡す
     s.pending?.done("hold");
     const queued = await terminal.working();
     const pasted = s.attached; s.attached = [];
     let ok = false;
-    try { ok = await enter(s, [...(spoken ? [voiceTag(spoken, s.screen, quiet)] : []), t, ...pasted.map((id) => `[${KIND[pastes.get(id).type] ?? "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
+    try { ok = await enter(s, [...(spoken ? [voiceTag(spoken, s.screen, quiet)] : []), ...(t ? [t] : []), ...pasted.map((id) => `[${KIND[pastes.get(id).type] ?? "画像"} ${pastes.get(id).there}]`)].join(" ")); } // 目印は、端末で打ったものと見分けるため
     finally { if (!ok) s.attached = [...pasted, ...s.attached]; if (pasted.length) tellPastes(); }
     if (ok) tellTo(s, { type: "sent", text: t, queued, pastes: listed(pasted) });
     return ok;
