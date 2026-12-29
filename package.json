@@ -1,6 +1,6 @@
 {
   "name": "nrt",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "声で話せる Claude Code",
   "license": "MIT",
   "type": "module",
