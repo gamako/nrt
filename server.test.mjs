@@ -69,6 +69,11 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await part("h2", 0, "これは次の返事の文です。", true); await more("次の返事の声", "say", says + 1); assert.equal(last("say").text, "これは次の返事の文です。");
   await post("/api/read", JSON.stringify([cutId])); await more("続きを読む", "say", says + 2); assert.equal(last("say").text, "これは長い返事の二つ目です。");
 
+  // 読み上げ中の短い音は、言葉が聞き取れたときだけ読み上げを止める
+  const short = async (u, n) => { await post("/api/start?brief&client=aa&u=" + u); await post("/api/segment?u=" + u, Buffer.alloc(8000, n)); };
+  const noises = count("noise"), sents3 = count("sent"); await short("b0", 0); await more("短い物音", "noise", noises); assert.equal(count("hush"), 0);
+  await short("b1", 1); await more("短い言葉で止まる", "hush", 0); await more("短い言葉が届く", "sent", sents3);
+
   // 物音で止めた文は、後から来た文より先に読み直す
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
   const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));

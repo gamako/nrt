@@ -231,7 +231,12 @@ function showStop() {
 }
 async function stopReading() { if ($("reading").hidden) return; hideStop(); hushing = true; unsure = false; cutoff = null; hush(); const r = await post("/api/hush"); if (!r?.ok) hushing = false; }
 $("stop").onclick = stopReading;
+/** 読み上げの音量。声かもしれない音がしたら、声だと分かるまで下げておく */
+let volume = null;
+function out() { if (!volume) { volume = ctx.createGain(); volume.connect(ctx.destination); } return volume; }
+const duck = (low) => volume?.gain.setTargetAtTime(low ? 0.25 : 1, ctx.currentTime, 0.04);
 function hush() {
+  duck(false);
   round++; at = 0; jobs = []; chain = Promise.resolve();
   for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
   cut(waiting.splice(0));
@@ -262,7 +267,7 @@ function play(id, span, own) {
     const buffer = own ? samples(got) : await ctx.decodeAudioData(got);
     if (mine !== round) return;
     if (!buffer) return finish();
-    const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(ctx.destination);
+    const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(out());
     at = Math.max(at, ctx.currentTime + 0.05); n.start(at);
     span.timer = setTimeout(() => span.classList.add("now"), (at - ctx.currentTime) * 1000);
     at += buffer.duration;
@@ -362,6 +367,7 @@ const got = {
   message: () => { reply = shown = null; },
   text: (m) => { const s = sentence(m.text); s.num = m.id; spans.set(m.id, s); },
   cut: (m) => cut(m.ids.map((id) => spans.get(id)).filter(Boolean)),
+  hush: () => { unsure = false; cutoff = null; hush(); },
   hushed: () => { hushing = false; },
   show: (m) => show(m.text, m.code, m.main),
   say: (m) => {
@@ -519,7 +525,8 @@ function level() {
 }
 /** 話した一区切りを送る。始まりと同じ番号を付けて、話し始めたときの相手に届くようにする */
 let utter = "";
-async function send(blob) { const r = await post("/api/segment?u=" + utter, blob); if (r?.status === 409) add("bad", "つなぎ直した直後だったので、渡せませんでした。もう一度話してください。"); }
+let brief = ""; // 読み上げ中の、短い声か通知音の番号
+async function send(blob, u = utter) { const r = await post("/api/segment?u=" + u, blob); if (r?.status === 409) add("bad", "つなぎ直した直後だったので、渡せませんでした。もう一度話してください。"); }
 let worklet = null, micId = 0;
 /** 話している途中の言葉を捨てる。まだ話していたら、そのひと続きが終わるまで捨てる */
 let dropped = false;
@@ -536,7 +543,13 @@ const listen = () => earReady ??= new Promise((ok, no) => {
     if (data.type === "ready") return ok();
     if (data.type === "error") return fail(data.text);
     if (!mic || data.n !== micId) return; // 止めた後に届いた分は使わない
-    if (data.type === "sound") { pcm.push(data.pcm); if (careful() && !dropped && pcm.length >= nextPeek) { nextPeek = pcm.length + Math.max(94, pcm.length >> 2); fetch("/api/partial?u=" + utter, { method: "POST", headers: { "x-nrt": "1" }, body: new Blob(pcm) }).catch(() => {}); } return; }
+    if (data.type === "sound") { pcm.push(data.pcm); if (careful() && !brief && !dropped && pcm.length >= nextPeek) { nextPeek = pcm.length + Math.max(94, pcm.length >> 2); fetch("/api/partial?u=" + utter, { method: "POST", headers: { "x-nrt": "1" }, body: new Blob(pcm) }).catch(() => {}); } return; }
+    if (data.type === "maybe") return void duck(true);
+    if (data.type === "brief") { talking = false; brief = crypto.randomUUID(); pcm = []; return; }
+    if (data.type === "end" && brief) { // 読み上げは続けたまま聞き取る。言葉だったら、サーバーが hush を返す
+      const u = brief, blob = new Blob(pcm), r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; brief = ""; pcm = []; duck(false);
+      return void post(`/api/start?brief&u=${u}&client=${aim ?? client}&reading=${r}`).then(() => send(blob, u));
+    }
     if (data.type === "start") { talking = true; dropped = false; pcm = []; nextPeek = 78; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
     else if (dropped) { talking = dropped = false; pcm = []; rest(); }
     else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
@@ -557,7 +570,7 @@ async function openMic() {
 /** マイクそのものを閉じる。話している途中の分は送らずに捨てる */
 function closeMic() {
   for (const t of stream?.getTracks() ?? []) t.stop();
-  mic?.disconnect(); ear?.postMessage({ stop: true }); stream = mic = meter = undefined; pcm = [];
+  mic?.disconnect(); ear?.postMessage({ stop: true }); stream = mic = meter = undefined; pcm = []; brief = ""; duck(false);
   if (talking) { talking = false; unsure = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
 }
 /** マイクの入・切。切っている間も、返事の表示と読み上げは続く。次に開いたときも覚えている */

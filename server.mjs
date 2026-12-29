@@ -324,6 +324,7 @@ async function flush() {
         if (!words && !segments.length && !isSpeaking() && s === current) { holdUntil = Date.now() + 700; tell({ type: "noise" }); }
         continue;
       }
+      if (when.brief && s === current) { tell({ type: "hush" }); drop(); }
       if (s.pending) {
         const a = answer(text) ?? (isStop(text) ? "deny" : null);
         if (a) tellTo(s, { type: "heard", text });
@@ -581,9 +582,9 @@ async function serve(req, res) {
     const aimed = sessions.get(url.searchParams.get("client"));
     if (url.pathname === "/api/start") {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
-      if (!talking()) drop();
-      speaking = Date.now();
-      uttering.set(url.searchParams.get("u"), { from: speaking, s: aimed, reading: shown(texts.get(Number(url.searchParams.get("reading"))) ?? "") });
+      const brief = url.searchParams.has("brief"); // 読み上げ中の短い音。通知音かもしれないので、言葉が聞き取れるまで読み上げを止めない
+      if (!brief) { if (!talking()) drop(); speaking = Date.now(); }
+      uttering.set(url.searchParams.get("u"), { brief, from: Date.now(), s: aimed, reading: shown(texts.get(Number(url.searchParams.get("reading"))) ?? "") });
       return end(204);
     }
     if (url.pathname === "/api/read") {

@@ -38,5 +38,10 @@ test("話している途中で相手を切り替えたら、そこで一区切�
 });
 test("読み上げ中は、小さな回り込みの声では始まらない", () => {
   const m = open(); m.ear.playing = true; m.hear(quiet(1)); m.hear(voice("読み上げの声が回り込んでいます。", 0.05)); m.hear(quiet(1)); assert.deepEqual(m.marks(), []);
-  m.hear(voice("ちょっと待って。", 0.6)); m.hear(quiet(1)); assert.deepEqual(m.marks(), ["start", "end"]);
+  m.hear(voice("それは違うので、もう一度やり直してください。", 0.6)); m.hear(quiet(1)); assert.deepEqual(m.marks(), ["maybe", "start", "end"]);
+});
+test("読み上げ中の短い音は、止めずに聞き取りへ回す。音は欠けない", () => {
+  const m = open(), v = voice("違うので、やり直して。", 0.6).subarray(0, 48000 * 0.35); m.ear.playing = true; m.hear(quiet(1)); m.hear(v); m.hear(quiet(1));
+  assert.deepEqual(m.marks(), ["maybe", "brief", "end"]); assert.ok(m.sound() > 0.35 + 0.3);
+  m.hear(v); m.ear.playing = false; m.hear(quiet(1)); assert.deepEqual(m.marks().slice(3), ["maybe", "start", "end"]); // 読み上げが終わったら、待たずに始める
 });

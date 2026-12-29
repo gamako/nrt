@@ -48,28 +48,41 @@ export class Vad {
     return sigmoid(out);
   }
 }
-/** 音を受け取り、声の始まり（start）・声の音（Int16Array）・終わり（end）を tell に渡す */
+/** 音を受け取り、声の始まり（start）・声の音（Int16Array）・終わり（end）を tell に渡す。
+    返事を鳴らしている間は、通知音で止まらないように、まず maybe（声かもしれない）を渡し、声が続いたら start にする。
+    短く終わったら、start の代わりに brief を渡す（「ストップ」か通知音かは、聞き取るまで分からない） */
 export class Ear {
-  constructor(w, tell) { this.vad = new Vad(w); this.tell = tell; this.before = []; this.levels = []; this.floor = 0.005; this.run = 0; this.silent = 0; this.length = 0; this.on = false; this.playing = false; }
+  constructor(w, tell) { this.vad = new Vad(w); this.tell = tell; this.before = []; this.levels = []; this.floor = 0.005; this.run = 0; this.silent = 0; this.length = 0; this.on = false; this.playing = false; this.held = null; this.voiced = 0; }
   push(frame) {
     const x = Float32Array.from(frame, (v) => v / 32768), level = Math.sqrt(x.reduce((n, v) => n + v * v, 0) / FRAME), p = this.vad.push(x);
+    if (this.held) {
+      this.held.push(frame);
+      const loud = level >= this.need / 2; // 回り込みの声は、続きに数えない
+      if (p >= 0.7 && loud) this.voiced++;
+      this.silent = p < 0.55 || !loud ? this.silent + 1 : 0;
+      if (this.voiced >= 12 || !this.playing) this.begin("start");
+      else if (this.silent >= 10) { this.begin("brief"); this.split(); }
+      return;
+    }
     if (!this.on) {
       this.floor += (level - this.floor) * (level < this.floor ? 0.3 : 0.016);
       this.before.push(frame); if (this.before.length > 22) this.before.shift(); // 0.7 秒さかのぼって送る
       this.run = p >= 0.7 ? this.run + 1 : 0;
       this.levels.push(level); if (this.levels.length > 4) this.levels.shift();
       // 返事を鳴らしている間は、その回り込みも声なので、大きさでも確かめる。それ以外は、遠くのかすかな声だけを外す
-      if (this.run < 4 || Math.max(...this.levels) < (this.playing ? Math.max(this.floor * 8, 0.03) : 0.006)) return;
-      this.on = true; this.silent = this.length = 0; this.tell("start");
-      for (const f of this.before.splice(0)) this.tell(f);
+      this.need = this.playing ? Math.max(this.floor * 8, 0.03) : 0.006;
+      if (this.run < 4 || Math.max(...this.levels) < this.need) return;
+      this.held = this.before.splice(0); this.silent = 0; this.voiced = this.run;
+      if (this.playing) this.tell("maybe"); else this.begin("start");
       return;
     }
     this.tell(frame); this.length++;
     this.silent = p < 0.55 ? this.silent + 1 : 0;
     if (this.silent >= 16 || this.length > 1560) this.split(); // 0.5 秒、声がなければ途切れ。50 秒続いたら、いったん切る
   }
+  begin(how) { const frames = this.held; this.held = null; this.on = true; this.silent = this.length = 0; this.tell(how); for (const f of frames) this.tell(f); }
   /** ここまでの音を一区切りにする。話す相手が替わったときにも使う */
-  split() { this.before = []; this.run = 0; if (this.on) { this.on = false; this.tell("end"); } }
+  split() { if (this.held) this.begin("brief"); this.before = []; this.run = 0; if (this.on) { this.on = false; this.tell("end"); } }
 }
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
   const ready = fetch("/silero/vad.safetensors").then(async (r) => { if (!r.ok) throw new Error("声を見分けるデータ " + r.status); return weights(await r.arrayBuffer()); });
