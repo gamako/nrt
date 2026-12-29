@@ -2,7 +2,7 @@
 // 登録ファイルは、nrt claude で起動したものは nrt が（番号.json）、普段どおり起動したものはプラグインのフックが（claude の PID）書く
 import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { bornAt, choose, open, parents } from "./terminals.mjs";
+import { bornAt, bornAtSync, choose, open, parents } from "./terminals.mjs";
 
 export class Session {
   turn = false;        // Claude が作業中か（フックで知る）
@@ -18,12 +18,13 @@ export class Session {
   attached = [];       // 貼ったもののうち、まだ渡していないもの
   unread = false;      // 選んでいない間に返事が終わったか
   briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
-  constructor({ client, cwd, pid, terminal, env, file, plain = false, transcript = "" }) {
+  constructor({ client, cwd, pid, born, terminal, env, file, plain = false, transcript = "" }) {
     Object.assign(this, { client, cwd, pid, file, plain, transcript });
+    // 登録したときと起動時刻が違えば、番号が使い回された別のプロセス
+    this.born = bornAtSync(pid); if (!this.born || (born && born !== this.born)) throw new Error("gone");
     const [kind, ...place] = terminal.split(" ");
-    this.born = bornAt(pid);
     this.terminal = open({ kind, id: place.join(" ") }, () => this.turn, env, async () => {
-      const born = await this.born; if (!born || born !== await bornAt(pid)) throw new Error("相手の Claude Code が終わっています");
+      if (this.born !== await bornAt(pid)) throw new Error("相手の Claude Code が終わっています");
     });
   }
 }
@@ -42,8 +43,8 @@ export class Ordered {
 /** フックが書いた「名前=値」の行を読む */
 function readPlain(file, pid) {
   const env = Object.fromEntries(readFileSync(file, "utf8").split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
-  const { cwd, transcript, ...rest } = env, t = choose(parents(pid), rest);
-  return t && cwd ? { client: "p" + pid, cwd, transcript, pid, terminal: `${t.kind} ${t.id}`, env: rest, file, plain: true } : null; // どの道具の中でもなければ、文字を送れない
+  const { cwd, transcript, born, ...rest } = env, t = choose(parents(pid), rest);
+  return t && cwd ? { client: "p" + pid, cwd, transcript, born, pid, terminal: `${t.kind} ${t.id}`, env: rest, file, plain: true } : null; // どの道具の中でもなければ、文字を送れない
 }
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 export class Sessions {
@@ -58,7 +59,7 @@ export class Sessions {
       const client = f.slice(0, -5);
       if (this.list.has(client)) continue;
       const file = `${this.dir}/${f}`;
-      let s; try { s = new Session({ ...JSON.parse(readFileSync(file, "utf8")), client, file }); } catch { continue; } // 書いている途中か、壊れている
+      let s; try { s = new Session({ ...JSON.parse(readFileSync(file, "utf8")), client, file }); } catch (e) { if (e.message === "gone") rmSync(file, { force: true }); continue; }
       this.list.set(client, s); added.push(s);
     }
     let pids = []; try { pids = readdirSync(this.plainDir).filter((f) => /^\d+$/.test(f)).map(Number); } catch { /* プラグインが無い */ }
@@ -71,7 +72,7 @@ export class Sessions {
         const found = this.plain(file, pid);
         if (!found) { this.skipped.set(file, time); continue; }
         const s = new Session(found); this.list.set(s.client, s); added.push(s);
-      } catch { continue; }
+      } catch (e) { if (e.message === "gone") rmSync(file, { force: true }); }
     }
     for (const s of this.list.values()) if (!this.alive(s.pid)) {
       this.list.delete(s.client); removed.push(s);

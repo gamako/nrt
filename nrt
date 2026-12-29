@@ -55,7 +55,7 @@ stop() { # 本当に止まるまで待つ
     echo "サーバーが止まりません。記録: $NRT_STATE/nrt.log" >&2; exit 1
 }
 if [ "${1:-}" = stop ]; then
-    if [ -n "$(ask ping)" ]; then stop; echo "止めました"; else echo "動いていません"; fi
+    if [ -n "$(ask ping)" ]; then stop; echo "止めました"; elif used; then echo "ポート $NRT_PORT は、別のプログラムか、古い版の nrt が使っています（lsof -i :$NRT_PORT で分かります）" >&2; exit 1; else echo "動いていません"; fi
     exit
 fi
 if [ "${1:-}" = status ]; then
@@ -75,7 +75,7 @@ want="nrt $NRT_VERSION $NRT_PORT"
 up=$(ask ping)
 if [ -n "$up" ] && [ "$up" != "$want" ]; then stop; echo "動いていたサーバーを、新しい版に入れ替えました"; up=; fi
 if [ -z "$up" ]; then
-    if used; then echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1; fi
+    if used; then echo "ポート $NRT_PORT は、別のプログラムか、古い版の nrt が使っています（lsof -i :$NRT_PORT で分かります。NRT_PORT で変えられます）" >&2; exit 1; fi
     node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
         require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log"
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do up=$(ask ping); [ -z "$up" ] || break; sleep 0.2; done
@@ -92,7 +92,7 @@ socket=$NRT_STATE/input-$NRT_CLIENT.sock
 terminal=$(node "$here/terminals.mjs" "$NRT_STATE/sessions/$NRT_CLIENT.json" "$socket" $$)
 wrap=(); case $terminal in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
 hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-nrt":"$NRT_WEB_KEY","x-nrt-client":"$NRT_CLIENT"},"allowedEnvVars":["NRT_WEB_KEY","NRT_CLIENT"],"timeout":%s}]}]' "$NRT_PORT" "$1"; }
-# 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す。server の用意ができるまで少し待つ
-begin=$(printf '[{"hooks":[{"type":"command","command":"curl -sf -m 8 --retry 8 --retry-delay 1 --retry-connrefused -H @\\"$NRT_STATE/hook-header\\" -H \\"x-nrt-client: $NRT_CLIENT\\" --data-binary @- http://127.0.0.1:%s/hook || true","timeout":10}]}]' "$NRT_PORT")
+# 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す
+begin=$(printf '[{"hooks":[{"type":"command","command":"curl -q -sf -m 8 --noproxy \\"*\\" --unix-socket \\"$NRT_STATE/server.sock\\" -H @\\"$NRT_STATE/hook-header\\" -H \\"x-nrt-client: $NRT_CLIENT\\" --data-binary @- http://localhost/hook || true","timeout":10}]}]')
 settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NRT_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
 exec ${wrap[@]+"${wrap[@]}"} claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion

@@ -1,5 +1,6 @@
 // 声と Claude Code の間に立つ。ブラウザ ⇄ ここ ⇄ 端末の道具（入力）・フック（返事）
 import http from "node:http";
+import net from "node:net";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -225,8 +226,9 @@ async function now(s) {
   tellTo(s, { type: "now" });
 }
 /** 端末に入力する。確認画面が閉じるまで少し待つ。閉じなければ false */
-async function enter(s, text) {
+async function enter(s, text, still = () => true) {
   for (let i = 0; ; i++) {
+    if (!still()) return false;
     try { await s.terminal.prompt(text); return true; } catch (e) {
       if (!e.message.includes("agent_blocked")) throw e;
       if (i >= 10) { if (s === current) say(s, "端末で確認待ちです。先にそちらで答えてください。"); else fail("渡せませんでした", new Error("前の相手が、端末で確認待ちです")); return false; }
@@ -296,10 +298,11 @@ async function press(id, allow) {
   if (s.pending?.id === id) { s.pending.done(allow ? "allow" : "deny"); return true; }
   const a = s.held.get(id);
   s.held.delete(id);
+  const talk = s.session, same = () => s.session === talk; // 待っている間に会話が変わったら、許可もカードも戻さない
   if (allow) {
     s.approved.set(a.key, Date.now() + 600e3);
-    const ok = await enter(s, `[画面] 保留にしていた操作を許可した。同じ内容でもう一度実行して。${a.tool}: ${typed(a.text).slice(0, 300)}`).catch((e) => { fail("入力できませんでした", e); return false; });
-    if (!ok) { s.approved.delete(a.key); s.held.set(id, a); card(s, a, true); return true; }
+    const ok = await enter(s, `[画面] 保留にしていた操作を許可した。同じ内容でもう一度実行して。${a.tool}: ${typed(a.text).slice(0, 300)}`, same).catch((e) => { fail("入力できませんでした", e); return false; });
+    if (!ok) { s.approved.delete(a.key); if (same()) { s.held.set(id, a); card(s, a, true); } return true; }
   }
   tellList();
   tellTo(s, { type: "answered", id, text: allow ? "（保留の操作を許可）" : "（保留の操作をやめた）", busy: allow });
@@ -416,8 +419,9 @@ const isKey = (s, key = webKey) => { const a = Buffer.from(s ?? ""), b = Buffer.
 const hasCookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith(cookie + "=") && isKey(c.slice(cookie.length + 1), browserKey));
 // フックと nrt コマンドは、自分だけが開けるソケットで話す。ポートだと、別のプログラムが先に使っていたときに合言葉や会話が渡ってしまう
 const socketFile = stateDir + "/server.sock", serverFile = plainDir + "/server", pointer = `url = "http://localhost/hook"\nunix-socket = "${socketFile}"\nheader = "x-nrt: ${webKey}"\n`;
+let mine = null; // 自分が作ったソケット。同じ場所に別のサーバーが作り直していたら、消さない
 function quit() {
-  rmSync(socketFile, { force: true });
+  try { if (statSync(socketFile).ino === mine) rmSync(socketFile); } catch { /* もう無い */ }
   try { if (readFileSync(serverFile, "utf8") === pointer) rmSync(serverFile); } catch { /* もう無い */ }
   process.exit(0);
 }
@@ -529,8 +533,14 @@ async function serve(req, res) {
 }
 const failed = (e) => { log("listen", e.message); process.exit(1); };
 http.createServer(serve).on("error", failed).listen(port, "127.0.0.1", () => {
-  rmSync(socketFile, { force: true }); process.umask(0o077);
-  http.createServer(serve).on("error", failed).listen(socketFile);
+  process.umask(0o077);
+  // 同じ NRT_STATE のサーバーがもう動いていれば譲る。返事のないソケットは、前のサーバーの残り
+  net.connect(socketFile).on("connect", () => failed(new Error("別のサーバーが動いています"))).on("error", () => {
+    rmSync(socketFile, { force: true });
+    http.createServer(serve).on("error", failed).listen(socketFile, () => { mine = statSync(socketFile).ino; ready(); });
+  });
+});
+function ready() {
   log(`http://localhost:${port}/`);
   // プラグインのフックに、送り先と合言葉を知らせる（curl の設定ファイルの形）
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });
@@ -538,4 +548,4 @@ http.createServer(serve).on("error", failed).listen(port, "127.0.0.1", () => {
   rescan();
   let last = ""; try { last = readFileSync(currentFile, "utf8"); } catch { /* まだ選んでいない */ }
   if (sessions.get(last)) select(sessions.get(last)); // サーバーだけを起動し直したとき
-});
+}

@@ -21,7 +21,9 @@ const ask = (socketPath, body) => new Promise((ok, no) => {
 export const terminalEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => /^(PATH|HOME|USER|SHELL|LANG|LC_ALL|TMPDIR|XDG_\w+|NRT_HC|TMUX\w*|(HERDR|HC|REX)_\w+)$/.test(k)));
 let buffers = 0; // tmux の貼り付けの置き場所は共有なので、送るたびに別の名前にする
 /** プロセスが始まった時刻。番号が使い回されても見分けられる。いなければ空 */
-export const bornAt = (pid) => new Promise((ok) => execFile("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } }, (e, out) => ok(e ? "" : out.trim())));
+const born = (pid) => ["ps", ["-o", "lstart=", "-p", String(pid)], { env: { PATH: process.env.PATH, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" }];
+export const bornAt = (pid) => new Promise((ok) => execFile(...born(pid), (e, out) => ok(e ? "" : out.trim())));
+export const bornAtSync = (pid) => { try { return execFileSync(...born(pid)).trim(); } catch { return ""; } };
 const BYTES = { esc: "\x1b", enter: "\r" };
 
 /** env: 自分の場所が入る環境変数。process: 親をたどって見分けるための、道具のサーバーの名前。
@@ -117,7 +119,7 @@ export function open({ kind, id }, busy, env = process.env, check = async () => 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const t = choose(parents(process.ppid), process.env) ?? { kind: "wrap", id: process.argv[3] };
   const file = process.argv[2]; // nrt は後で claude（か wrap.mjs）になる（exec）ので、その番号で終わりを見張れる
-  writeFileSync(file + ".new", JSON.stringify({ cwd: process.cwd(), pid: Number(process.argv[4]), terminal: `${t.kind} ${t.id}`, env: terminalEnv(process.env) }), { mode: 0o600 });
+  writeFileSync(file + ".new", JSON.stringify({ cwd: process.cwd(), pid: Number(process.argv[4]), born: bornAtSync(process.argv[4]), terminal: `${t.kind} ${t.id}`, env: terminalEnv(process.env) }), { mode: 0o600 });
   renameSync(file + ".new", file);
   console.log(`${t.kind} ${t.id}`);
 }
