@@ -236,16 +236,24 @@ function play(id, span, own) {
 let client, choosing = false; // 今、会話を出している相手
 function who(items) {
   choosing = !items.some((x) => x.current);
-  $("who").hidden = !items.length || (items.length === 1 && !choosing);
+  $("who").hidden = items.length === 1 && !choosing;
+  if (!items.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   $("who").replaceChildren(...items.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
     b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
-    b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) add("bad", "この相手は、もう終わっています。"); };
+    b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
   }));
   busy = items.find((x) => x.current)?.working ?? false;
   if (document.body.dataset.state !== "hear") rest();
 }
+/** 話し始める前も、一覧を見て相手を選べるようにする。話している間は、サーバーから届く */
+async function peek() {
+  if (on || document.hidden) return;
+  const items = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (items && !on) who(items);
+}
+setInterval(peek, 2000); peek();
 /** 会話の表示を空にする。別の相手の会話を出す前に使う */
 function clear() {
   unsketch(); spans.clear(); hush(); cutoff = reply = shown = null; $("list").replaceChildren(); far();
@@ -461,8 +469,8 @@ async function start() {
   } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }
 }
 function stop() {
-  on = busy = muted = choosing = false; $("who").hidden = true; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
-  live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています");
+  on = busy = muted = choosing = false; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
+  live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています"); peek();
 }
 $("go").onclick = () => (on ? stop() : start());
 </script></body></html>
