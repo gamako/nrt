@@ -28,7 +28,7 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
 
   got.length = 0; // 選んでいない相手の返事は、画面にも声にも出ない
   await hook("aa", { hook_event_name: "UserPromptSubmit" }); await until("作業中", () => item("aa")?.working);
-  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "m", delta: "まだ書いている途中の文です。\n", final: false });
+  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "m", delta: "~ まだ書いている途中の文です。\n", final: false });
   assert.ok(!got.some((m) => ["text", "say", "show", "message"].includes(m.type)));
   await pick("aa"); await until("途中の文", () => got.some((m) => m.type === "show" && m.text === "まだ書いている途中の文です。")); // 切り替えると見える
   await pick("bb"); await hook("aa", { hook_event_name: "Stop", last_assistant_message: "x" }); await until("返事あり", () => item("aa")?.unread);
@@ -65,12 +65,17 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
 
   // 読みがなと読みの辞書は、声にだけ効く。辞書は、書き足した次の文から効く
   const reads = count("say"); mkdirSync(dir + "/.config/nrt", { recursive: true }); writeFileSync(dir + "/.config/nrt/yomi.txt", "nrt=のりと\n");
-  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "y1", index: 0, delta: "これは nrt と{東雲|しののめ}さんの話です。\n", final: true });
+  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "y1", index: 0, delta: "~ これは nrt と{東雲|しののめ}さんの話です。\n", final: true });
   await more("読みを変えた声", "say", reads); assert.equal(last("text").text, "これは nrt と東雲さんの話です。"); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
   await post("/api/read", JSON.stringify([last("say").id])); await more("読み直し", "say", reads + 1); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
 
+  // 印の無い返事は、画面にだけ出し、終わりに知らせだけを読む。待っているだけのときは黙っている
+  const quietly = count("say"); await hook("aa", { hook_event_name: "MessageDisplay", message_id: "e1", index: 0, delta: "I fixed it.\n", final: true }); await until("画面に出る", () => last("show")?.text === "I fixed it.");
+  await hook("aa", { hook_event_name: "Stop", last_assistant_message: "I fixed it." }); await more("知らせ", "say", quietly); assert.equal(last("say").text, "返事があります。");
+  for (const x of ["（待っています）", "~ はい。"]) await hook("aa", { hook_event_name: "Stop", last_assistant_message: x }); await sleep(200); assert.equal(count("say"), quietly + 1);
+
   // 読むのを止めると、書いている途中の返事は続きも読まない。画面には出て、「続きを読む」で聞ける。次の返事はまた読む
-  const says = count("say"), part = (id, index, delta, final = false) => hook("aa", { hook_event_name: "MessageDisplay", message_id: id, index, delta: delta + "\n", final });
+  const says = count("say"), part = (id, index, delta, final = false) => hook("aa", { hook_event_name: "MessageDisplay", message_id: id, index, delta: "~ " + delta + "\n", final });
   await part("h1", 0, "これは長い返事の一つ目です。"); await more("止める前の声", "say", says);
   await post("/api/hush"); await until("止めた知らせ", () => last("hushed")); await part("h1", 1, "これは長い返事の二つ目です。", true);
   const cutId = await until("読まない続き", () => last("text").text === "これは長い返事の二つ目です。" && last("cut").ids[0] === last("text").id && last("text").id);
@@ -83,9 +88,9 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await short("b1", 1); await more("短い言葉で止まる", "hush", 0); await more("短い言葉が届く", "sent", sents3);
 
   // 物音で止めた文は、後から来た文より先に読み直す
-  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
+  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "~ 止められる文です。\n", final: true });
   const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));
-  await say(0, () => hook("aa", { hook_event_name: "MessageDisplay", message_id: "n2", index: 0, delta: "後から来た文です。\n", final: true }));
+  await say(0, () => hook("aa", { hook_event_name: "MessageDisplay", message_id: "n2", index: 0, delta: "~ 後から来た文です。\n", final: true }));
   await until("物音の知らせ", () => last("noise")); got.length = 0;
   assert.equal((await post("/api/read?first", JSON.stringify([halted.id]))).status, 204);
   await until("後の文", () => got.some((m) => m.type === "say" && m.text === "後から来た文です。"));
@@ -111,7 +116,7 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   writeFileSync(dir + "/talk", JSON.stringify({ type: "assistant", message: { content: "止めている間の返事です。" } }) + "\n");
   await connect(); assert.equal(last("ready").items, undefined);
   disconnect(); await sleep(200);
-  await hook("aa", { hook_event_name: "MessageDisplay", session_id: "two", transcript_path: dir + "/talk", message_id: "z", index: 0, delta: "止めている間の返事です。\n", final: true });
+  await hook("aa", { hook_event_name: "MessageDisplay", session_id: "two", transcript_path: dir + "/talk", message_id: "z", index: 0, delta: "~ 止めている間の返事です。\n", final: true });
   await connect(); assert.match(JSON.stringify(last("ready").items), /止めている間の返事です。/); assert.ok(!last("say"));
   disconnect(); await sleep(200); await connect(); assert.equal(last("ready").items, undefined);
 

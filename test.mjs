@@ -1,26 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Reader, answer, ending, history, imageType, isCancel, isNow, isStop, operation, read, readings, shown, summary, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, ending, history, imageType, isCancel, isNow, isStop, operation, read, readings, shown, summary, typed, unspoken, voiceTag } from "./text.mjs";
 import { choose } from "./terminals.mjs";
 import { readFileSync } from "node:fs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
-  assert.deepEqual(r.push("はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
-  assert.deepEqual(r.push("```\n| a | b |\n次は `push` しますか？ https://example.com/a", true), [{ show: "| a | b |", code: false }, "次は push しますか？", "リンク"]);
+  assert.deepEqual(r.push("~ はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), ["はい。テストは全部通りました。", { show: "rm x", code: true }]);
+  assert.deepEqual(r.push("```\n| a | b |\n~ 次は `push` しますか？ https://example.com/a", true), [{ show: "| a | b |", code: false }, "次は push しますか？", "リンク"]);
 });
-test("「> 」の行は読まずに画面にだけ出す", () => {
+test("「~ 」の行だけを読み、ほかは画面にだけ出す", () => {
   const r = new Reader();
-  assert.deepEqual(r.push("直しました。\n> 場所は `a.mjs`\n> https://exam", false), ["直しました。", { show: "場所は `a.mjs`", code: false }]);
-  assert.deepEqual(r.push("ple.com/a\n\n次へ進みます。", true), [{ show: "https://example.com/a", code: false }, "次へ進みます。"]);
+  assert.deepEqual(r.push("~ 直しました。\n> 場所は `a.mjs`\n> https://exam", false), ["直しました。", { show: "場所は `a.mjs`", code: false }]);
+  assert.deepEqual(r.push("ple.com/a\n\n~ 次へ進みます。", true), [{ show: "https://example.com/a", code: false }, "次へ進みます。"]);
   assert.deepEqual(new Reader().push("> 了解", true), [{ show: "了解", code: false }]);
+  // 紛れやすいもの
+  assert.deepEqual(new Reader().push("I fixed it.\n\n~/a を見て\n〜 10 件\n~~古い~~", true), [{ show: "I fixed it.\n\n~/a を見て\n〜 10 件\n~~古い~~", code: false }]);
+  assert.deepEqual(new Reader().push("```\n~ x\n```\n~ - はい、できました。", true), [{ show: "~ x", code: true }, "はい、できました。"]);
+  for (const x of ["I fixed it.", "直しました。\n```\nx\n```"]) assert.ok(unspoken(x)); for (const x of ["", "a\n~ はい", "（待っています）", "> （待っています）\n"]) assert.ok(!unspoken(x));
 });
 test("読み上げなしのときは、全部をマークダウンのまま本文にする", () => {
   const r = new Reader();
-  assert.deepEqual(r.push("**結論**です。\n\n> 補足\n```sh\n> x\n", false, true), [{ show: "**結論**です。\n\n補足\n```sh\n> x", code: false, main: true }]);
+  assert.deepEqual(r.push("~ **結論**です。\n\n> 補足\n```sh\n> x\n", false, true), [{ show: "**結論**です。\n\n補足\n```sh\n> x", code: false, main: true }]);
   assert.deepEqual(r.push("```\n- 終", true, true), [{ show: "```\n- 終", code: false, main: true }]);
 });
 test("読みがな。画面と声で、部分的に変える", () => {
-  const both = (s, words) => new Reader().push(s, true).map((x) => (typeof x === "string" ? [shown(x), read(x, words)] : x.show));
+  const both = (s, words) => new Reader().push(s.replace(/^(?![>|`{]a|[>|`])/gm, "~ "), true).map((x) => (typeof x === "string" ? [shown(x), read(x, words)] : x.show));
   assert.deepEqual(both("これは{nrt|のりと}の**画面**です。"), [["これはnrtの画面です。", "これはのりとの画面です。"]]);
   assert.deepEqual(both("> {nrt|のりと}の場所\n| {nrt|のりと} | b |"), ["nrtの場所\n| nrt | b |"]);
   assert.deepEqual(new Reader().push("{nrt|のりと}です", true, true), [{ show: "nrtです", code: false, main: true }]);
@@ -85,7 +89,7 @@ test("会話の記録を、画面に出す発言に直す", () => {
     { type: "user", isMeta: true, message: { content: "仕組み" } }, { type: "user", message: { content: "<command-name>/clear</command-name>" } },
     { type: "user", message: { content: "[声 07:00:00〜07:00:01・話し始めたとき、「…」から後の文はまだ画面に出ていなかった] これ見て [画像 /p/1.png]" } },
     { type: "assistant", message: { content: [{ type: "thinking", thinking: "x" }] } }, { type: "user", message: { content: [{ type: "tool_result", content: "x" }] } },
-    { type: "assistant", message: { content: [{ type: "text", text: "見ました。直せそうです。\n> 補足" }] } },
+    { type: "assistant", message: { content: [{ type: "text", text: "~ 見ました。直せそうです。\n> 補足" }] } },
     { type: "attachment", attachment: { type: "queued_command", prompt: "[声 07:00:05〜07:00:06・読み上げなし] 続けて" } },
     { type: "assistant", message: { content: [{ type: "text", text: "**はい**" }] } }, { type: "user", message: { content: "打った [画像 a]" } }, { type: "user", message: { content: "[画像 /p/1798534199390.png]" } },
   ].map((x) => JSON.stringify(x)).join("\n") + "\n{\"type\":\"user\",壊れた行";

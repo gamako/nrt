@@ -36,7 +36,7 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   await pick(me); await say(1); await until("声が届く", () => /%9 .*一つ目です。[\s\S]*%9 <Enter>/.test(typed())); assert.doesNotMatch(typed(), /%1 /);
   assert.match((await fire({ hook_event_name: "UserPromptSubmit", prompt: "[声 10:00:00〜10:00:01] やって" }, "register")).hookSpecificOutput.additionalContext, /声で行われている/);
   await until("作業中", () => item(me).working);
-  await fire({ hook_event_name: "MessageDisplay", message_id: "m", index: 0, delta: "向こうの返事です。\n", final: true }); await until("返事", () => got.some((m) => m.type === "text" && m.text === "向こうの返事です。"));
+  await fire({ hook_event_name: "MessageDisplay", message_id: "m", index: 0, delta: "~ 向こうの返事です。\n", final: true }); await until("返事", () => got.some((m) => m.type === "text" && m.text === "向こうの返事です。"));
 
   assert.equal(await fire({}, "sh", `echo "向こうの行" | ${nrt} line`), "向こうの行\n"); await until("向こうのステータスライン", () => last("line")?.text === "向こうの行");
   await pick("aa"); await until("相手を替えると消える", () => last("line").text === ""); await pick(me); await until("戻すと出る", () => last("line").text === "向こうの行");

@@ -19,10 +19,14 @@ export const read = (s, words = new Map()) => {
 export const readings = (text) => new Map(text.split("\n").map((l) => /^\s*([^#=\s][^=]*?)\s*=\s*(\S.*?)\s*$/.exec(l)).filter(Boolean).map((m) => [m[1].toLowerCase(), m[2]]));
 
 /** 返事の文字を少しずつ受け取り、読み上げる文（文字列）と、画面にだけ出すもの（{ show, code }）に分ける。
-    「> 」で始まる行・コード・表は画面にだけ出す（code でないものはマークダウンのまま渡し、画面で整える）。URL は「リンク」と読む。
+    読むのは、Claude が「~ 」を頭に付けた行だけ。書き方を忘れた返事（英語になるなど）を、長々と読まないため。
+    ほかの行・コード・表は画面にだけ出す（code でないものはマークダウンのまま渡し、画面で整える）。URL は「リンク」と読む。
     読み上げる文は、読みがなが付いたままなので、shown か read を通して使う */
+const SPOKEN = /^\s*~[ 　]+/, spokenAny = /^\s*~[ 　]+\S/m;
+/** 読む行が 1 つも無い返事か。待っているだけの返事は、わざと読まないものなので除く */
+export const unspoken = (s) => !!s.trim() && !spokenAny.test(s) && !/^\s*(>\s*)?（待っています）\s*$/.test(s);
 export class Reader {
-  code = false; line = ""; now = "";
+  gap = false; code = false; line = ""; now = "";
   /** quiet は読み上げを止めているとき。全部を、読むための本文（{ show, main }）としてマークダウンのまま渡す */
   push(delta, final, quiet = false) {
     const out = [];
@@ -36,10 +40,9 @@ export class Reader {
   take(line, out) {
     if (/^\s*(```|~~~)/.test(line)) { this.code = !this.code; return; }
     if (this.code) return this.show(line, true, out);
-    if (/^\s*\|/.test(line)) return this.show(line, false, out);
-    if (/^\s*>/.test(line)) return this.show(line.replace(/^\s*(>\s?)+/, ""), false, out);
-    if (/^\s*([-*_]\s*){3,}$/.test(line)) return;
-    const text = ruby(line).replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
+    if (!line.trim()) { this.flush(out); this.gap = true; return; } // 空の行は、画面にだけ出す文どうしの間にだけ残す
+    if (!SPOKEN.test(line)) return /^\s*([-*_]\s*){3,}$/.test(line) ? undefined : this.show(line.replace(/^\s*(>\s?)+/, ""), false, out);
+    const text = ruby(line.replace(SPOKEN, "")).replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/[^\s）)」]+/g, "リンク").replace(/[*`#|]/g, "").trim();
     if (!text) return this.flush(out);
     for (const part of text.match(/[^。！？!?]*[。！？!?]+|[^。！？!?]+$/g) ?? []) {
@@ -49,14 +52,15 @@ export class Reader {
     if (this.now) this.now += "、";
   }
   keep(line, out) {
-    if (/^\s*(```|~~~)/.test(line)) this.code = !this.code; else if (!this.code) line = line.replace(/^\s*(>\s?)+/, "");
+    if (/^\s*(```|~~~)/.test(line)) this.code = !this.code; else if (!this.code) line = line.replace(SPOKEN, "").replace(/^\s*(>\s?)+/, "");
     this.show(line, false, out, true);
   }
   show(text, code, out, main) {
     this.flush(out);
     if (!code && !this.code) text = shown(ruby(text));
     const last = out.at(-1);
-    if (last?.show != null && last.code === code && last.main === main) last.show += "\n" + text; else out.push({ show: text, code, ...(main && { main }) });
+    if (last?.show != null && last.code === code && last.main === main) last.show += (this.gap && !code ? "\n\n" : "\n") + text; else out.push({ show: text, code, ...(main && { main }) });
+    this.gap = false;
   }
   flush(out) {
     const s = this.now.replace(/、$/, "").trim();
@@ -138,7 +142,7 @@ export function history(jsonl, max = 120) {
     const c = r.type === "attachment" ? (r.attachment?.type === "queued_command" ? r.attachment.prompt : null) : r.message?.content;
     const text = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
     if (!text) continue;
-    if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet).map((x) => (typeof x === "string" ? shown(x) : x)) }); continue; }
+    if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet || !spokenAny.test(text)).map((x) => (typeof x === "string" ? shown(x) : x)) }); continue; }
     if (/^(<|\[SYSTEM|\[Request interrupted)/.test(text)) continue; // コマンドや仕組みからの知らせ
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
     const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];

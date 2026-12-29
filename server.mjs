@@ -7,7 +7,7 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, rea
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { history, PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
+import { history, PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, unspoken, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
@@ -517,7 +517,7 @@ async function hook(h, client, onClose) {
     s.readers.get(h.message_id).push(h.index, h);
     return;
   }
-  if (h.hook_event_name === "Stop") { s.pending?.done("closed"); s.lastReply = h.last_assistant_message ?? ""; tellTo(s, { type: "done" }); return; }
+  if (h.hook_event_name === "Stop") { s.pending?.done("closed"); s.lastReply = h.last_assistant_message ?? ""; if (!quiet && !(looking && s === current) && unspoken(s.lastReply)) say(s, "返事があります。"); tellTo(s, { type: "done" }); return; }
   if (h.hook_event_name === "Notification") {
     if (h.notification_type === "permission_prompt" && !s.pending) say(s, "端末で確認待ちです。");
     return;
