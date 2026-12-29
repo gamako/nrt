@@ -25,6 +25,7 @@ export class State {
   unread = false;      // 選んでいない間に返事が終わったか
   elsewhere = false;   // ほかの画面で選ばれているか。声を届けられるのは、選んでいる 1 つの画面だけ
   guest = null;        // この機械の相手を選んでいる、別の機械の nrt（server.mjs の客）
+  sent = [];           // この画面から入力した言葉（空白をそろえた形）。端末やほかの画面で入力したものと見分ける
   asked = new Set();   // 答えを待っている許可の確認を、端末に戻す関数（server.mjs の hookAll）
   briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
 }

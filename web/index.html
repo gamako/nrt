@@ -365,6 +365,7 @@ const got = {
   noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
+  other: (m) => { busy = true; add(m.note ? "note" : "me", m.text); rest(); }, // 端末やほかの画面で入力した言葉。話している途中の文字は消さない
   sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); for (const x of m.pastes ?? []) put(pasted(x), p); if (m.queued && !note) waitTurn(p); rest(); },
   spend: showSpend,
   line: (m) => { $("line").textContent = m.text; follow(); },

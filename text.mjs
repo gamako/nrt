@@ -140,10 +140,11 @@ export function history(jsonl, max = 120) {
     let r; try { r = JSON.parse(line); } catch { continue; }
     if (r.isSidechain || r.isMeta || r.isCompactSummary) continue;
     const c = r.type === "attachment" ? (r.attachment?.type === "queued_command" ? r.attachment.prompt : null) : r.message?.content;
-    const text = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
+    const raw = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "").trim();
+    const text = raw.replace(/<pasted_content\b[^>]*>\n?([^]*?)\n?<\/pasted_content\b[^>]*>/g, "$1").trim(); // 端末に貼り付けたもの
     if (!text) continue;
     if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet || !spokenAny.test(text)).map((x) => (typeof x === "string" ? shown(x) : x)) }); continue; }
-    if (/^(<|\[SYSTEM|\[Request interrupted)/.test(text)) continue; // コマンドや仕組みからの知らせ
+    if (/^(<(?!pasted_content\b)|\[SYSTEM|\[Request interrupted)/.test(raw)) continue; // コマンドや仕組みからの知らせ
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
     const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
     if (tag) quiet = tag.includes("・読み上げなし");

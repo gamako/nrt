@@ -29,7 +29,7 @@ test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t
   // 押すと、見るだけになる。文字は更新され、声・許可・言葉は届かない
   await near.pick(there().client); assert.ok(near.last("list").look && has(far, far.item(me))); near.got.splice(0, near.got.length - 1);
   await fire({ hook_event_name: "UserPromptSubmit", prompt: "[声 10:00:00〜10:00:01] 向こうの言葉" }, "register"); await fire({ hook_event_name: "MessageDisplay", message_id: "v", index: 0, delta: "~ 見えるだけ。\n", final: true });
-  await until("言葉と返事が見える", () => near.got.some((m) => m.type === "sent" && m.text === "向こうの言葉") && near.got.some((m) => m.type === "show" && m.text.trim() === "見えるだけ。")); await sleep(100); assert.ok(!near.got.some((m) => m.type === "say" || m.type === "text")); assert.ok(far.got.some((m) => m.type === "text" && m.text === "見えるだけ。"));
+  await until("言葉と返事が見える", () => near.got.some((m) => m.type === "other" && m.text === "向こうの言葉") && near.got.some((m) => m.type === "show" && m.text.trim() === "見えるだけ。")); await sleep(100); assert.ok(!near.got.some((m) => m.type === "say" || m.type === "text")); assert.ok(far.got.some((m) => m.type === "text" && m.text === "見えるだけ。"));
   await near.say(1); await until("話せない知らせ", () => near.last("nobody")); assert.equal((await near.post("/api/type?client=" + there().client, "だめ")).status, 502); assert.equal((await near.post("/api/attach?client=" + there().client, "x")).status, 409); assert.equal(far.typed(), "");
 
   // 1 つだけ選ぶ。もう 1 つは向こうのまま。声と返事は、選んだ画面だけに届く

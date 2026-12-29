@@ -352,12 +352,17 @@ async function now(s) {
   if (await s.terminal.working()) await s.terminal.keys(() => free(s), "ctrl+x", "ctrl+s");
   tellTo(s, { type: "now" });
 }
+const flat = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").trim();
+/** この画面から入力した言葉か。待っていたものが、まとめて 1 つで届くこともある */
+function fromHere(s, prompt) { const t = flat(prompt), n = s.sent.length; s.sent = s.sent.filter((x) => !t.includes(x)); return s.sent.length < n; }
 /** 端末に入力する。確認画面が閉じるまで少し待つ。閉じなければ false */
 async function enter(s, text, still = () => true) {
   for (let i = 0; ; i++) {
     if (!still()) return false;
     free(s);
+    const key = flat(text); s.sent.push(key); if (s.sent.length > 20) s.sent.shift(); // 入力が終わる前に、届いた知らせが来ることもある
     try { await s.terminal.prompt(text, () => free(s)); return true; } catch (e) {
+      s.sent = s.sent.filter((x) => x !== key);
       if (!e.message.includes("agent_blocked")) throw e;
       if (i >= 10) { if (s === current) say(s, "端末で確認待ちです。先にそちらで答えてください。"); else fail("渡せませんでした", new Error("前の相手が、端末で確認待ちです")); return false; }
       await sleep(300);
@@ -495,8 +500,8 @@ async function hook(h, client, onClose) {
   note(s, h);
   if (h.hook_event_name === "UserPromptSubmit" || h.hook_event_name === "Stop" || (h.hook_event_name === "MessageDisplay" && h.final)) { s.said++; if (!device) s.missed = true; }
   if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
-  // 見ているだけの間は、ほかの画面や端末で渡した言葉も出す
-  if (looking && s === current && h.hook_event_name === "UserPromptSubmit") for (const x of history(JSON.stringify({ type: "user", message: { content: h.prompt ?? "" } }))) tellTo(s, { type: "sent", text: x.note ?? (x.me || "（添付）") });
+  // 端末やほかの画面で入力した言葉も出す。この画面から渡したものは、渡したときに出してある
+  if (h.hook_event_name === "UserPromptSubmit" && !fromHere(s, h.prompt ?? "")) for (const x of history(JSON.stringify({ type: "user", message: { content: h.prompt ?? "" } }))) tellTo(s, { type: "other", text: x.note ?? (x.me || "（添付）"), note: !!x.note });
   if (s.plain && ["SessionStart", "UserPromptSubmit"].includes(h.hook_event_name)) {
     if (h.hook_event_name === "UserPromptSubmit") tellList();
     return brief(s, h);
