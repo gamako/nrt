@@ -292,7 +292,9 @@ const missing = new Set();
 let aim = null; // 一覧で押したが、まだ切り替わっていない相手。ここから話し始めた声は、この相手に届ける
 let client, choosing = false; // 今、会話を出している相手
 let sure = null; // ほかの画面で使用中の相手を押した。もう一度押したら、こちらに移す
+let latest = []; const again = () => who(...latest);
 function who(items, hosts = []) {
+  latest = [items, hosts];
   choosing = !items.some((x) => x.current);
   $("who").hidden = items.length === 1 && !choosing && !hosts.length;
   if (!items.length && !hosts.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
@@ -301,7 +303,7 @@ function who(items, hosts = []) {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.elsewhere ? "ほかで使用中" : x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
     const asking = x.elsewhere && sure?.client === x.client; b.textContent = x.name + (asking ? "・こちらで使う" : mark ? "・" + mark : ""); b.title = x.title; if (asking) b.classList.add("sure"); else if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
     b.onclick = async () => {
-      if (x.elsewhere && !asking) { clearTimeout(sure?.timer); sure = { client: x.client, at: Date.now(), timer: setTimeout(() => { sure = null; who(items, hosts); }, 5000) }; return who(items, hosts); }
+      if (x.elsewhere && !asking) { clearTimeout(sure?.timer); sure = { client: x.client, at: Date.now(), timer: setTimeout(() => { sure = null; again(); }, 5000) }; return again(); }
       if (asking) { if (Date.now() - sure.at < 400) return; clearTimeout(sure.timer); sure = null; } // 続けて 2 回押しただけでは移さない
       if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } const r = await post("/api/select?client=" + x.client + (asking ? "&take=1" : "")); if (!r?.ok) aim = null; if (r?.status === 409) return add("bad", "選べませんでした。もう一度押してください。"); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
