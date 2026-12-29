@@ -7,7 +7,7 @@ import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, rea
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PASTE, Reader, answer, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
+import { PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { MacEar, canHear } from "./hear.mjs";
@@ -15,7 +15,8 @@ import { MacEar, canHear } from "./hear.mjs";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const { version } = JSON.parse(readFileSync(here + "package.json", "utf8"));
 const port = Number(process.env.NRT_PORT || 8790), stateDir = process.env.NRT_STATE || homedir() + "/.local/state/nrt";
-const key = readFileSync(process.env.NRT_KEY_FILE || homedir() + "/.config/nrt/vercel-key", "utf8").trim();
+/** 外の API の鍵。無ければ ""（そのときは、聞き取りも判定も、この Mac の中だけでする） */
+const apiKey = () => { try { return readFileSync(process.env.NRT_KEY_FILE || homedir() + "/.config/nrt/vercel-key", "utf8").trim(); } catch { return ""; } };
 const voicevox = process.env.NRT_VOICEVOX_URL || "http://127.0.0.1:50021";
 const speaker = process.env.NRT_SPEAKER || "3", speed = Number(process.env.NRT_SPEED || 1.3);
 const dailyUsd = Number(process.env.NRT_DAILY_USD || 1);
@@ -34,7 +35,7 @@ async function gateway(kind, model, body, session, more) {
   const r = await fetch(`https://ai-gateway.vercel.sh/v4/ai/${kind}-model`, {
     method: "POST", signal: AbortSignal.timeout(15000), body: JSON.stringify(body),
     headers: {
-      authorization: `Bearer ${key}`, "content-type": "application/json", "ai-gateway-protocol-version": "0.0.1",
+      authorization: `Bearer ${apiKey()}`, "content-type": "application/json", "ai-gateway-protocol-version": "0.0.1",
       "ai-gateway-auth-method": "api-key", [`ai-${kind}-model-specification-version`]: "4", "ai-model-id": model,
     },
   });
@@ -56,13 +57,20 @@ function wav(pcm) {
 const macEar = new MacEar(stateDir, log);
 let onMac = false; // この Mac の中で文字にするか。画面で選ぶ。失敗しても、声を外に送って代わりにすることはしない
 async function hear(pcm, s) {
-  if (onMac) return (await macEar.hear(pcm)).trim();
+  if (onMac || !apiKey()) return (await macEar.hear(pcm)).trim();
   const r = await gateway("transcription", "microsoft/mai-transcribe-2.5", {
     audio: wav(pcm).toString("base64"), mediaType: "audio/wav", providerOptions: { gateway: noTraining, microsoft: { language: "ja" } },
   }, s.session, { seconds: pcm.length / 32000 });
   return (r.text ?? "").trim();
 }
+let byShape = false; // 言い終わりを、言葉の終わりの形と間の長さだけで決めるか（外に送らない）。画面で選ぶ
+/** 形だけで決めるときの、待つ長さ。話しかけた声かどうかは見分けられないので、全部渡す。長く話した後の間は、短めに切り上げる */
+function judgeByShape(text) {
+  const e = ending(text), long = text.length > 60;
+  return { addressed: 1, thinking: e === "hum" ? 1 : 0, wait: { end: 500, maybe: 1500, more: long ? 2000 : 3500 }[e] };
+}
 async function judge(text, s) {
+  if (byShape || !apiKey()) return judgeByShape(text);
   const r = await gateway("decision", "typesafe-ai/jev-1.16.0", {
     providerOptions: { gateway: noTraining },
     stateParts: [{ type: "text", text: JSON.stringify({ assistant_last_message: s.lastReply.slice(-1000), user_words_so_far: text }) }],
@@ -350,7 +358,7 @@ async function flush() {
         // 考えているだけなら渡さずに待ち、続きの言葉とつなげる
         const think = addressed && j.thinking >= 0.6;
         if (think) tellTo(s, { type: "waiting", text: words });
-        deadline = Date.now() + (think ? 5000 : j.finished >= 0.5 ? 0 : j.finished >= 0.2 ? 1500 : 3500);
+        deadline = Date.now() + (think ? 5000 : j.wait ?? (j.finished >= 0.5 ? 0 : j.finished >= 0.2 ? 1500 : 3500));
       } catch (e) { log("judge", e.message); addressed = true; deadline = Date.now() + 1500; }
       continue;
     }
@@ -566,7 +574,7 @@ async function serve(req, res) {
         uttering.clear();
         device = res; watching = true; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
-        settle({ type: "ready", version, client: current?.client ?? null }, current?.missed || !settled);
+        settle({ type: "ready", version, key: !!apiKey(), client: current?.client ?? null }, current?.missed || !settled);
         if (current) current.missed = false;
         res.on("close", () => { if (device === res) { release(current); device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
         return;
@@ -616,6 +624,7 @@ async function serve(req, res) {
       maker = want; return end(204);
     }
     if (url.pathname === "/api/watch") { watching = url.searchParams.get("on") === "1"; return end(204); }
+    if (url.pathname === "/api/judge") { byShape = url.searchParams.get("by") === "shape"; return end(204); }
     if (url.pathname === "/api/careful") {
       const how = url.searchParams.get("on");
       onMac = how === "mac"; careful = onMac || how === "1"; // 手元なら料金がかからないので、途中の文字と聞き直しも使う

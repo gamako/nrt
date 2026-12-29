@@ -66,6 +66,10 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 <label><input type="radio" name="careful" value="0"><span><b>節約</b><small>息つぎごとに文字にする。1 時間に 0.03 ドルほど</small></span></label>
 <label><input type="radio" name="careful" value="1"><span><b>ていねい</b><small>話している途中から文字を出し、息つぎの後は前の声とつなげて聞き直す。1 時間に 0.1〜0.2 ドルほど</small></span></label>
 <label id="on-mac" hidden><input type="radio" name="careful" value="mac"><span><b>この Mac で</b><small>声を外に送らずに文字にする。速くて無料。雑音には少し弱い</small></span></label>
+</fieldset>
+<fieldset><legend>言い終わりの判定</legend>
+<label><input type="radio" name="judge" value="jev"><span><b>くわしく</b><small>言葉の中身で決める。そばの人の声も、いくらか見分ける。1 回 0.00001 ドルほど</small></span></label>
+<label><input type="radio" name="judge" value="shape"><span><b>かんたん</b><small>言葉の終わり方と、間の長さで決める。外に送らず、無料</small></span></label>
 <p class="dim" id="where"></p></fieldset>
 <fieldset><legend>読み上げの声</legend><select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select></fieldset>
 <form method="dialog"><small id="version" class="dim"></small><button>閉じる</button></form></dialog>
@@ -339,7 +343,7 @@ const got = {
     unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
-  ready: (m) => { if (m.version) $("version").textContent = "nrt " + m.version; if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); tellQuiet(); tellCareful(); tellWatch(); setVoice(); loadPast(); rest(); },
+  ready: (m) => { keyed = m.key !== false; if (m.version) $("version").textContent = "nrt " + m.version; if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); tellQuiet(); tellCareful(); tellWatch(); setVoice(); loadPast(); rest(); },
   cancelled: () => { dropped ||= talking; unsketch(); add("note", "（取り消しました）"); rest(); },
   noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
@@ -448,10 +452,14 @@ async function setVoice() {
   const v = $("voice").value, r = on ? await post("/api/voice?name=" + v) : { ok: true };
   if (r && !r.ok) { add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。"); $("voice").value = "kome"; post("/api/voice?name=kome"); }
 }
-const how = () => localStorage.getItem("careful") ?? "0", careful = () => how() !== "0"; // "0" 節約、"1" ていねい、"mac" この Mac で
-const tellCareful = () => { if (on) post("/api/careful?on=" + how()); };
-const showHow = () => { for (const x of document.getElementsByName("careful")) x.checked = x.value === how(); $("where").textContent = how() === "mac" ? "声はこの Mac から出ません。文字にした言葉は、言い終わりの判定のために外（Vercel）に送ります。" : "話した声は、外（Vercel・Microsoft）に送って文字にします。"; };
-for (const x of document.getElementsByName("careful")) x.onchange = () => { localStorage.setItem("careful", x.value); showHow(); tellCareful(); };
+let keyed = true; // 外の API の鍵があるか。無ければ、この Mac の中だけでする
+const how = () => (keyed ? localStorage.getItem("careful") ?? "0" : "mac"), judging = () => (keyed ? localStorage.getItem("judge") ?? "jev" : "shape"), careful = () => how() !== "0"; // "0" 節約、"1" ていねい、"mac" この Mac で
+const tellCareful = () => { if (on) { post("/api/careful?on=" + how()); post("/api/judge?by=" + judging()); } };
+const showHow = () => {
+  for (const [name, now] of [["careful", how()], ["judge", judging()]]) for (const x of document.getElementsByName(name)) { x.checked = x.value === now; x.disabled = !keyed && !x.checked; }
+  $("where").textContent = (how() === "mac" ? "声は、この Mac から出ません。" : "話した声は、外（Vercel・Microsoft）に送って文字にします。") + (judging() === "jev" ? "文字にした言葉は、言い終わりの判定のために外（Vercel）に送ります。" : "") + (keyed ? "" : "ほかを選ぶには、端末で nrt key と打って、API キーを登録してください。");
+};
+for (const x of document.querySelectorAll("[name=careful],[name=judge]")) x.onchange = () => { localStorage.setItem(x.name, x.value); showHow(); tellCareful(); };
 $("gear").onclick = () => { showHow(); $("settings").showModal(); };
 for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // 外側を押しても閉じる
 $("voice").onchange = () => { localStorage.setItem("voice", $("voice").value); setVoice(); };

@@ -70,7 +70,10 @@ if [ "${1:-}" = status ]; then
     if [ -n "$up" ]; then echo "サーバー: 動いています（ポート ${up##* }）"; echo "つながっている claude（* は話す相手）:"; ask status; else echo "サーバー: 動いていません"; fi
     exit
 fi
-[ -s "$NRT_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
+if [ ! -s "$NRT_KEY_FILE" ]; then
+    node --input-type=module -e 'const { canHear } = await import(process.argv[1]); process.exit(canHear() ? 0 : 1)' "$here/hear.mjs" || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
+    echo "API キーが無いので、この Mac の中だけで聞き取ります（nrt key で登録すると、ほかの聞き取り方も選べます）"
+fi
 # 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
 export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
 (umask 077; mkdir -p "$NRT_PASTES")

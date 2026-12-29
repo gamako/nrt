@@ -1,7 +1,7 @@
 // 2 つの Claude Code との間の、声と返事の行き先を確かめる
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setup, sleep, until } from "./testkit.mjs";
 
 test("声は話し始めたときに選んでいた相手に届き、選んでいない相手の返事は印だけになる", async (t) => {
@@ -58,6 +58,9 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   // 「この Mac で」は、手元のプログラムだけで文字にする。失敗しても外には送らず、次の声からまた使える
   await post("/api/careful?on=mac"); let mac = count("sent"); await say(1); await more("手元の言葉", "sent", mac); assert.equal(last("sent").text, "手元の1。");
   for (const bad of [9, 8]) { const errors = count("error"); mac = count("sent"); await say(bad); await more("失敗の知らせ", "error", errors); await say(2); await more("次の言葉", "sent", mac); assert.equal(last("sent").text, "手元の2。"); }
+  // 判定も手元でするなら、外には何も送らない（鍵が無いときも同じ）
+  await post("/api/judge?by=shape"); const free = readFileSync(dir + "/spend.jsonl", "utf8"); mac = count("sent"); await say(1); await more("手元だけ", "sent", mac); await post("/api/judge?by=jev");
+  rmSync(dir + "/key"); await post("/api/careful?on=0"); mac = count("sent"); await say(2); await more("鍵なし", "sent", mac); assert.equal(last("sent").text, "手元の2。"); assert.equal(readFileSync(dir + "/spend.jsonl", "utf8"), free); writeFileSync(dir + "/key", "x");
   await post("/api/careful?on=0"); mac = count("sent"); await say(1); await more("外で聞き取る", "sent", mac); assert.equal(last("sent").text, "一つ目です。");
 
   // 読みがなと読みの辞書は、声にだけ効く。辞書は、書き足した次の文から効く

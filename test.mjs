@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Reader, answer, history, imageType, isCancel, isNow, isStop, operation, read, readings, shown, summary, typed, voiceTag } from "./text.mjs";
+import { Reader, answer, ending, history, imageType, isCancel, isNow, isStop, operation, read, readings, shown, summary, typed, voiceTag } from "./text.mjs";
 import { choose } from "./terminals.mjs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
@@ -42,6 +42,13 @@ test("止める・入力の形", () => {
   for (const s of ["今のなし。", "キャンセル", "取り消して。"]) assert.ok(isCancel(s)); assert.ok(!isCancel("さっきのコミットを取り消して"));
   for (const s of ["今すぐ。", "すぐ渡して", "今すぐ送って。"]) assert.ok(isNow(s)); assert.ok(!isNow("今すぐ直して"));
   assert.equal(typed("/clear\nして"), "clear して"); assert.equal(typed("! rm"), "rm");
+});
+test("言い終わりを、言葉の終わりの形で見る", () => {
+  const all = (e, ...l) => { for (const s of l) assert.equal(ending(s), e, s); };
+  all("end", "はい、プッシュしてください。", "なるほどね。", "個人のほう。", "これって変えられるのかな", "できますか？", "そうかも。", "はい", "違います。");
+  all("more", "設定画面の中の文字を", "それで、あと", "リロードした時に、", "上に出てるリストが、うんと、", "サーバーを止めてから、設定を変えて、");
+  all("maybe", "試したいんだけど。", "リロードしたので。", "ちょっと試してみて。");
+  all("hum", "えっと、", "うーん。", "えっと、ちょっと待ってね。");
 });
 test("同じ操作かどうか。説明文の違いは無視し、ほかの違いは別の操作にする", () => {
   const key = (input, cwd = "/w", tool = "Bash") => operation(tool, input, cwd).key;
