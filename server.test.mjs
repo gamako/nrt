@@ -49,6 +49,8 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   assert.deepEqual(got.filter((m) => m.type === "say").map((m) => m.text), ["止められる文です。", "後から来た文です。"]);
 
   await pick("bb"); got.length = 0;
+  // 画面を見ていないときは、許可の確認を端末に任せる
+  await post("/api/watch?on=0"); assert.equal(await (await hook("aa", { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" }, cwd: "/w/app" })).text(), ""); await post("/api/watch?on=1");
   const asked = hook("aa", { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" }, cwd: "/w/app" });
   await until("許可待ちの印", () => item("aa")?.ask); assert.ok(!last("ask"));
   await pick("aa"); const ask = await until("確認の欄", () => last("ask"));

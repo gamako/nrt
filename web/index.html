@@ -7,7 +7,7 @@
 [data-state=speak]{--c:light-dark(#4d7a12,#b4dc6a)}[data-state=ask]{--c:light-dark(#b25a00,#ffb566)}[data-state=bad]{--c:var(--bad)}
 *{box-sizing:border-box}body{font:17px/1.75 system-ui,sans-serif;margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink)}
 #log{flex:1;overflow-y:auto;overscroll-behavior:contain}#log>div{max-width:44rem;margin:0 auto;padding:1.2rem 1rem;display:flex;flex-direction:column;gap:.8rem}
-#list:empty::before{content:"下のボタンを押して話しかけるか、文字で送ってください。";color:var(--dim);text-align:center;margin-top:30vh}
+#list:empty::before{content:"文字で送るか、マイクを入れて話しかけてください。";color:var(--dim);text-align:center;margin-top:30vh}
 .m{margin:0;max-width:88%;padding:.6rem 1rem;border-radius:1.1rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:.3rem}
 .me{align-self:flex-end;background:var(--me);border-bottom-right-radius:.3rem}
@@ -30,7 +30,7 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 .ask{padding:.8rem 1rem;border:2px solid light-dark(#b25a00,#ffb566);border-radius:1rem;background:var(--card)}.ask.held{border:1px dashed var(--dim)}
 .ask b{display:block}.ask pre{margin:.5rem 0;max-height:12rem;overflow:auto;font:.85rem/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .ask div{display:flex;gap:.6rem;justify-content:flex-end}
-#mute[hidden],#quiet[hidden]{display:none}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
+#mute,#quiet{display:grid;place-items:center;width:2.9rem;height:2.2rem}#bar #mute,#bar #quiet{padding:0}#mute[hidden],#quiet[hidden]{display:none}#bar svg{width:1.35rem;height:1.35rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
 footer{border-top:1px solid var(--line);background:var(--card);padding:.45rem 1rem max(.45rem,env(safe-area-inset-bottom))}
 footer>*{max-width:42rem;margin:0 auto}#write{display:flex;gap:.5rem;align-items:end;margin-bottom:.45rem}#write button{font-size:.85rem;padding:.35rem .85rem;white-space:nowrap}#words{flex:1;min-width:0;resize:none;field-sizing:content;max-height:8.5rem;font:inherit;font-size:1rem;line-height:1.5;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.8rem;padding:.35rem .8rem}
 #bar{display:flex;align-items:center;gap:.5rem}
@@ -59,14 +59,14 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
 <div id="view"><main id="log"><div id="list"></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
-<footer><div id="tray" hidden></div><form id="write"><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">止まっています</div></div><button id="file" hidden>添付</button><input id="pick" type="file" multiple hidden><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go">声で話す</button></div>
+<footer><div id="tray" hidden></div><form id="write"><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="file" hidden>添付</button><input id="pick" type="file" multiple hidden><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
 <small><span>声: <select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select>・話した声は外（Vercel・Microsoft）で文字にします</span><button id="spend" hidden></button></small></footer>
 <dialog id="stats" aria-label="使った金額"><h2>使った金額</h2><dl></dl><div class="wide"><table><thead><tr><th>日付<th>聞き取り<th>判定<th>合計<th>回数<th>話した時間</thead><tbody></tbody></table></div><p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p><form method="dialog"><button>閉じる</button></form></dialog>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
 const state = (kind, t) => { document.body.dataset.state = kind; if ($("state").textContent !== t) $("state").textContent = t; };
-let muted = false, busy = false, on = false, ctx, stream, mic, meter, live, wake, pcm = [], round = 0, at = 0, nodes = [], chain = Promise.resolve();
+let muted = true, busy = false, on = false, ctx, stream, mic, meter, live, wake, pcm = [], round = 0, at = 0, nodes = [], chain = Promise.resolve();
 let talking = false, reply = null, shown = null, waiting = [], idle = 0;
 const spans = new Map();
 
@@ -110,6 +110,7 @@ function sentence(t) {
   if (!reply?.isConnected) reply = add("ai", "");
   const s = document.createElement("span"); s.textContent = t; put(s, reply); return s;
 }
+const ELSEWHERE = "ほかの画面で使っています。「この画面で使う」を押してください";
 /** 読まれなかった文。1 回の割り込みで切れた分をまとめて、「続きを読む」を 1 つ付ける */
 let cutoff = null;
 let unsure = false; // 音で読み上げを止めたが、言葉だったかがまだ分からない。物音だったら、止めた分を自動で読み直す
@@ -120,7 +121,8 @@ function cut(list) {
   const all = cutoff = [...list], b = document.createElement("button");
   b.className = "more"; b.textContent = "▶ 続きを読む";
   const resume = all.resume = async (first) => {
-    if (!on) return add("note", "「声で話す」を押してから、続きを読めます");
+    if (!on) return add("note", ELSEWHERE);
+    if (quiet && !first) await setQuiet(false);
     b.disabled = true; if (cutoff === all) cutoff = null;
     for (const s of all) { spans.set(s.num, s); s.classList.remove("cut"); }
     const r = await post("/api/read" + (first ? "?first" : ""), JSON.stringify(all.map((s) => s.num)));
@@ -196,13 +198,15 @@ function show(t, code, main) {
 function rest() {
   clearTimeout(idle);
   if (!on) return;
-  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクを止めています"); else state("listen", "聞いています");
+  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクは切れています"); else state("listen", "聞いています");
 }
 /** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
 function hearing(t, words) { state("hear", t); if (words != null) sketch(words); clearTimeout(idle); idle = setTimeout(rest, 8000); }
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "x-nrt": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
-function playing() { mic?.port.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); }
+function playing() { mic?.port.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
+/** 音の出入り口。使っていない間は止めておく（動かしたままだと、機械がスリープしなくなる） */
+const audio = async () => { ctx ??= new AudioContext(); await ctx.resume(); return ctx; };
 function hush() {
   round++; at = 0; jobs = []; chain = Promise.resolve();
   for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
@@ -228,6 +232,8 @@ function play(id, span, own) {
   const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); };
   chain = chain.then(async () => {
     const got = await bytes;
+    if (mine !== round) return;
+    await audio();
     if (mine !== round) return;
     const buffer = own ? samples(got) : await ctx.decodeAudioData(got);
     if (mine !== round) return;
@@ -271,7 +277,7 @@ function who(items, hosts = []) {
   busy = items.find((x) => x.current)?.working ?? false;
   if (document.body.dataset.state !== "hear") rest();
 }
-/** 話し始める前も、一覧を見て相手を選べるようにする。話している間は、サーバーから届く */
+/** ほかの画面で使っている間も、一覧と返事を見られるようにする。この画面で使っている間は、サーバーから届く */
 async function peek() {
   if (on || document.hidden) return;
   const all = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -294,6 +300,8 @@ setInterval(peek, 2000); peek();
 function clear() {
   unsketch(); spans.clear(); hush(); cutoff = reply = shown = null; $("list").replaceChildren(); far();
 }
+/** 許可の確認を画面に出してよいか。画面を見ているか、マイクが入っているときだけにする */
+const tellWatch = () => { if (on) fetch("/api/watch?on=" + (document.hidden && muted ? 0 : 1), { method: "POST", headers: { "x-nrt": "1" } }).catch(() => {}); };
 const got = {
   list: (m) => who(m.items, m.hosts),
   switch: (m) => { clear(); client = m.client; aim = null; lay(m.items); rest(); },
@@ -301,7 +309,7 @@ const got = {
     unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
-  ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
+  ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); tellQuiet(); tellWatch(); setVoice(); loadPast(); rest(); },
   noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
@@ -337,7 +345,7 @@ const got = {
   },
   done: () => { unqueue(); busy = false; playing(); },
   error: (m) => { add("bad", m.text); rest(); },
-  taken: () => { stop(); state("off", "ほかの画面が使い始めました"); },
+  taken: () => stop(),
 };
 /** 貼った画像・文章。次に渡す言葉に付くまで、下の欄に小さく出す */
 function pasted({ id, text, name }) {
@@ -365,18 +373,18 @@ async function paste(e, data) {
   e.preventDefault();
   if (folders) return add("bad", "フォルダーは渡せません。中のファイルを選んでください。");
   if (files.length) return attach(files, to);
-  if (!on) return add("note", "「声で話す」を押してから貼れます");
+  if (!on) return add("note", ELSEWHERE);
   const r = await post("/api/attach?kind=text&client=" + to, text); if (r && !r.ok) add("bad", "文章を渡せませんでした（20 MB まで）。");
 }
 async function attach(files, to = client) {
-  if (!on) return add("note", "「声で話す」を押してから渡せます");
+  if (!on) return add("note", ELSEWHERE);
   for (const f of files) {
     if (f.size > 20e6) { add("bad", f.name + " は大きすぎて渡せません（20 MB まで）。"); continue; }
     const r = await post(`/api/attach?client=${to}&name=${encodeURIComponent(f.name)}`, f);
     if (r && !r.ok) add("bad", f.name + (r.status === 415 ? " は空なので渡せません。" : " を渡せませんでした。"));
   }
 }
-/** 文字で送る。声を止めているときも使える。渡せなかったら、打った文を残す */
+/** 文字で送る。渡せなかったら、打った文を残す */
 $("write").onsubmit = async (e) => {
   e.preventDefault();
   const text = $("words").value; if (!text.trim() || $("send").disabled) return;
@@ -482,9 +490,11 @@ function level() {
 /** 話した一区切りを送る。始まりと同じ番号を付けて、話し始めたときの相手に届くようにする */
 let utter = "";
 async function send(blob) { const r = await post("/api/segment?u=" + utter, blob); if (r?.status === 409) add("bad", "つなぎ直した直後だったので、渡せませんでした。もう一度話してください。"); }
+let worklet = null;
 async function openMic() {
   stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  if (!on) { closeMic(); return; }
+  await audio(); await (worklet ??= ctx.audioWorklet.addModule("/mic.js").catch((e) => { worklet = null; throw e; }));
+  if (!on) return closeMic();
   const node = mic = new AudioWorkletNode(ctx, "mic");
   mic.port.onmessage = ({ data }) => {
     if (node !== mic) return; // 止めた後に届いた分は使わない
@@ -502,44 +512,61 @@ function closeMic() {
   mic?.disconnect(); stream = mic = meter = undefined; pcm = [];
   if (talking) { talking = false; unsure = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
 }
-/** マイクだけ止める。返事の表示と読み上げは続く */
+/** マイクの入・切。切っている間も、返事の表示と読み上げは続く */
 $("mute").onclick = async () => {
   $("mute").disabled = true;
   if (!muted) { muted = true; closeMic(); }
-  else try { await openMic(); muted = false; } catch (e) { add("bad", "マイクを使えませんでした: " + e.message); }
-  $("mute").disabled = false; showMute(); rest();
+  else try { await openMic(); muted = !mic; } catch (e) { closeMic(); add("bad", "マイクを使えませんでした: " + e.message); }
+  $("mute").disabled = false; showMute(); tellWatch(); awake(); playing();
 };
+/** マイクが入っている間は、画面を消さない */
+async function awake() {
+  if (muted) { wake?.release(); wake = undefined; }
+  else if (!document.hidden && (!wake || wake.released)) wake = await navigator.wakeLock?.request("screen").catch(() => {});
+}
+document.addEventListener("visibilitychange", () => { tellWatch(); awake(); });
+const ICON = { // 切のときは、斜めの線を重ねる
+  マイク: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>',
+  読み上げ: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>',
+};
+/** 入・切を見せるボタン。絵だけなので、名前は読み上げソフトと吹き出しに出す */
+function toggle(b, name, on) { b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}${on ? "" : '<path d="M4 3.5l16 17"/>'}</svg>`; b.title = `${name} ${on ? "入" : "切"}（押すと${on ? "止める" : "使う"}）`; b.setAttribute("aria-label", name); b.setAttribute("aria-pressed", on); b.classList.toggle("off", !on); }
 function showMute() { toggle($("mute"), "マイク", !muted); }
-/** 入・切を見せるボタン */
-function toggle(b, name, on) { b.textContent = `${name} ${on ? "入" : "切"}`; b.title = `押すと${name}を${on ? "止める" : "使う"}`; b.setAttribute("aria-pressed", on); b.classList.toggle("off", !on); }
-/** 読み上げだけ止める。返事は読むための書き方で、全部画面に出る。次に開いたときも覚えている */
-let quiet = localStorage.getItem("quiet") === "1";
+/** 読み上げだけ止める。返事は読むための書き方で、全部画面に出る。次に開いたときも覚えている。
+    ブラウザは、画面を一度さわるまで音を鳴らせないので、それまでは止めておく */
+const wantsVoice = () => localStorage.getItem("quiet") !== "1";
+let quiet = !wantsVoice() || !navigator.userActivation?.hasBeenActive;
 const tellQuiet = () => post("/api/quiet?on=" + (quiet ? 1 : 0));
 function showQuiet() { toggle($("quiet"), "読み上げ", !quiet); }
-$("quiet").onclick = async () => {
+async function setQuiet(want) {
   $("quiet").disabled = true;
-  const r = await post("/api/quiet?on=" + (quiet ? 0 : 1));
+  const r = await post("/api/quiet?on=" + (want ? 1 : 0));
   $("quiet").disabled = false;
   if (!r?.ok) { if (r) add("bad", "読み上げを切り替えられませんでした。"); return; }
-  quiet = !quiet; localStorage.setItem("quiet", quiet ? "1" : "0"); showQuiet();
+  quiet = want; showQuiet();
   if (quiet) { for (const s of waiting.splice(0)) { clearTimeout(s.timer); s.classList.remove("now"); } spans.clear(); hush(); }
-};
-async function start() {
-  on = true; if ($("voice").value === "kome") kome(); $("go").textContent = "終わる"; state("think", "準備しています");
-  try {
-    ctx = new AudioContext(); await ctx.resume();
-    await ctx.audioWorklet.addModule("/mic.js");
-    await openMic();
-    $("mute").hidden = $("quiet").hidden = $("file").hidden = false; showMute(); showQuiet();
-    live = new EventSource("/api/live");
-    live.onmessage = (e) => { const m = JSON.parse(e.data); if (["heard", "sent", "ignored", "error", "nobody", "switch", "gone", "ready"].includes(m.type)) unsure = false; got[m.type]?.(m); };
-    live.onerror = () => state("bad", "つなぎ直しています（nrt のサーバーが止まっているかもしれません）");
-    wake = await navigator.wakeLock?.request("screen").catch(() => {});
-  } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }
+  else if ($("voice").value === "kome") kome();
 }
+$("quiet").onclick = () => { localStorage.setItem("quiet", quiet ? "0" : "1"); setQuiet(!quiet); };
+for (const type of ["pointerup", "keydown"]) addEventListener(type, function first(e) {
+  if (!navigator.userActivation?.hasBeenActive) return;
+  removeEventListener(type, first);
+  if (on && quiet && wantsVoice() && !$("quiet").contains(e.target)) setQuiet(false);
+});
+const buttons = (use) => { $("mute").hidden = $("quiet").hidden = $("file").hidden = !use; $("go").hidden = use; showMute(); showQuiet(); };
+/** サーバーにつなぐ。使える画面は 1 つだけで、後から開いたほうが使う */
+function start() {
+  on = true; buttons(true); state("think", "つないでいます");
+  live = new EventSource("/api/live");
+  live.onmessage = (e) => { const m = JSON.parse(e.data); if (["heard", "sent", "ignored", "error", "nobody", "switch", "gone", "ready"].includes(m.type)) unsure = false; got[m.type]?.(m); };
+  live.onerror = () => state("bad", live?.readyState === 2 ? "つながりません。画面を開き直してください" : "つなぎ直しています（nrt のサーバーが止まっているかもしれません）");
+}
+/** ほかの画面が使い始めた */
 function stop() {
-  on = busy = muted = choosing = false; aim = null; tray([]); closeMic(); unsketch(); cut([...spans.values()]); showMute(); $("mute").hidden = $("quiet").hidden = $("file").hidden = true; for (const c of document.querySelectorAll(".ask")) c.remove(); hush(); rest(); live?.close(); wake?.release(); ctx?.close();
-  live = wake = ctx = undefined; $("go").textContent = "声で話す"; state("off", "止まっています"); said = null; peek();
+  on = busy = choosing = false; muted = true; aim = null; live?.close(); live = undefined;
+  tray([]); closeMic(); awake(); unsketch(); cut([...spans.values()]); for (const c of document.querySelectorAll(".ask")) c.remove(); hush();
+  buttons(false); state("off", "ほかの画面で使っています"); said = null; peek();
 }
-$("go").onclick = () => (on ? stop() : start());
+$("go").onclick = start;
+start();
 </script></body></html>

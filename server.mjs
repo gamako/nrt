@@ -160,6 +160,7 @@ const audios = new Map(), texts = new Map();
 const isSpeaking = () => speaking && Date.now() - speaking < 60000;
 let maker = "kome"; // 声を作るところ。kome はブラウザの中、voicevox はこの機械の VOICEVOX
 const hasVoicevox = () => fetch(voicevox + "/version", { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+let watching = true; // 画面を見ているか、マイクが入っているか。違えば、許可の確認は端末だけに任せる
 let quiet = false; // 読み上げを止めているか。画面のボタンで変わる
 const seen = (s, text) => { if (text.trim()) s.screen.push({ time: Date.now(), text }); if (s.screen.length > 300) s.screen.shift(); };
 /** 選んでいる相手の文を、読み上げずに画面に出す */
@@ -402,7 +403,7 @@ async function hook(h, client, onClose) {
   log("permission", h.permission_mode, h.tool_name, until > Date.now() ? "approved" : "ask");
   if (until > Date.now()) return reply({ behavior: "allow" });
   if (s.plain && h.tool_name === "Read" && dirname(h.tool_input?.file_path ?? "") === (s.host ? s.pasteDir : pasteDir)) return reply({ behavior: "allow" }); // 画面に貼ったもの
-  if (!device || s.pending || (s.plain && s !== current)) return; // 端末の確認画面に任せる
+  if (!device || !watching || s.pending || (s.plain && s !== current)) return; // 端末の確認画面に任せる
   const a = { id: ++askId, tool: h.tool_name, text, key };
   const got = await new Promise((ok) => {
     s.pending = { ...a, done: ok };
@@ -519,7 +520,7 @@ async function serve(req, res) {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
         if (device) { tell({ type: "taken" }); release(current); device.end(); }
         uttering.clear();
-        device = res; speaking = 0; queue = []; log("device on");
+        device = res; watching = true; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
         settle({ type: "ready", client: current?.client ?? null }, current?.missed || !settled);
         if (current) current.missed = false;
@@ -569,6 +570,7 @@ async function serve(req, res) {
       if (want !== "kome" && !(want === "voicevox" && await hasVoicevox())) return end(409);
       maker = want; return end(204);
     }
+    if (url.pathname === "/api/watch") { watching = url.searchParams.get("on") === "1"; return end(204); }
     if (url.pathname === "/api/quiet") {
       quiet = url.searchParams.get("on") === "1";
       if (quiet) { epoch++; queue = []; making = null; } // 読み残しは捨てる。画面では読めるので cut は知らせない
