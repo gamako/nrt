@@ -127,6 +127,7 @@ setInterval(rescan, 2000);
 
 // ---- 読み上げ
 let queue = [], epoch = 0, speaking = 0, making = null, audioId = Date.now();
+let holdUntil = 0; // 物音で止めた文を、画面が頼み直すまで、後の文を待たせる
 const audios = new Map(), texts = new Map();
 const isSpeaking = () => speaking && Date.now() - speaking < 60000;
 let maker = "kome"; // 声を作るところ。kome はブラウザの中、voicevox はこの機械の VOICEVOX
@@ -159,7 +160,7 @@ function drop() {
 }
 (async () => {
   for (;;) {
-    if (!queue.length || talking()) { await sleep(30); continue; }
+    if (!queue.length || talking() || Date.now() < holdUntil) { await sleep(30); continue; }
     const { id, text } = queue.shift(), mine = epoch;
     if (maker === "kome") { tell({ type: "say", id, text, speed }); continue; }
     making = id;
@@ -251,7 +252,11 @@ async function flush() {
       if (words && to !== s) await flush(); // 別の相手への言葉とは、つなげない
       hearing = true;
       try { text = await hear(pcm, s); } catch (e) { fail("聞き取れませんでした", e); continue; } finally { hearing = false; }
-      if (!text) continue;
+      if (!text) {
+        // 通知音などの物音だった。話の途中でなければ、止めた文を読み直させる
+        if (!words && !segments.length && !isSpeaking() && s === current) { holdUntil = Date.now() + 700; tell({ type: "noise" }); }
+        continue;
+      }
       if (s.pending) {
         const a = answer(text) ?? (isStop(text) ? "deny" : null);
         if (a) tellTo(s, { type: "heard", text });
@@ -503,7 +508,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/read") {
       const items = JSON.parse(await body(req, 1e5)).map((id) => ({ id, text: texts.get(id) })).filter((x) => x.text);
-      queue.push(...items);
+      if (url.searchParams.has("first")) { queue.unshift(...items); holdUntil = 0; } else queue.push(...items);
       return end(items.length ? 204 : 404);
     }
     if (url.pathname === "/api/attach") {

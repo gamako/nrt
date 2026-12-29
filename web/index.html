@@ -110,21 +110,23 @@ function sentence(t) {
 }
 /** 読まれなかった文。1 回の割り込みで切れた分をまとめて、「続きを読む」を 1 つ付ける */
 let cutoff = null;
+let unsure = false; // 音で読み上げを止めたが、言葉だったかがまだ分からない。物音だったら、止めた分を自動で読み直す
 function cut(list) {
   if (!list.length) return;
   for (const s of list) { clearTimeout(s.timer); s.classList.remove("now"); s.classList.add("cut"); spans.delete(s.num); }
   if (cutoff) return void cutoff.push(...list);
   const all = cutoff = [...list], b = document.createElement("button");
   b.className = "more"; b.textContent = "▶ 続きを読む";
-  b.onclick = async () => {
+  const resume = all.resume = async (first) => {
     if (!on) return add("note", "「声で話す」を押してから、続きを読めます");
     b.disabled = true; if (cutoff === all) cutoff = null;
     for (const s of all) { spans.set(s.num, s); s.classList.remove("cut"); }
-    const r = await post("/api/read", JSON.stringify(all.map((s) => s.num)));
+    const r = await post("/api/read" + (first ? "?first" : ""), JSON.stringify(all.map((s) => s.num)));
     if (r?.ok) return b.remove();
     for (const s of all) { spans.delete(s.num); s.classList.add("cut"); }
     if (r) { b.remove(); add("bad", "この続きは、もう読めません。"); } else b.disabled = false;
   };
+  b.onclick = () => resume(false);
   list[0].parentNode.append(b); follow();
 }
 const make = (tag, c = "") => { const e = document.createElement(tag); if (c) e.className = c; return e; };
@@ -277,6 +279,7 @@ const got = {
   nobody: () => { state("bad", "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
   // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
   ready: (m) => { if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); if (quiet) tellQuiet(); setVoice(); loadPast(); rest(); },
+  noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
   heard: (m) => hearing("聞き取り中", m.text),
   waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
   sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); for (const x of m.pastes ?? []) put(pasted(x), p); if (m.queued && !note) waitTurn(p); rest(); },
@@ -436,7 +439,7 @@ async function openMic() {
   mic.port.onmessage = ({ data }) => {
     if (node !== mic) return; // 止めた後に届いた分は使わない
     if (data instanceof ArrayBuffer) return pcm.push(data);
-    if (data.type === "start") { talking = true; pcm = []; cutoff = null; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
+    if (data.type === "start") { talking = true; pcm = []; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
     else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
   };
   const source = ctx.createMediaStreamSource(stream);
@@ -447,7 +450,7 @@ async function openMic() {
 function closeMic() {
   for (const t of stream?.getTracks() ?? []) t.stop();
   mic?.disconnect(); stream = mic = meter = undefined; pcm = [];
-  if (talking) { talking = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
+  if (talking) { talking = false; unsure = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
 }
 /** マイクだけ止める。返事の表示と読み上げは続く */
 $("mute").onclick = async () => {
@@ -479,7 +482,7 @@ async function start() {
     await openMic();
     $("mute").hidden = $("quiet").hidden = false; showMute(); showQuiet();
     live = new EventSource("/api/live");
-    live.onmessage = (e) => { const m = JSON.parse(e.data); got[m.type]?.(m); };
+    live.onmessage = (e) => { const m = JSON.parse(e.data); if (["heard", "sent", "ignored", "error", "nobody", "switch", "gone", "ready"].includes(m.type)) unsure = false; got[m.type]?.(m); };
     live.onerror = () => state("bad", "つなぎ直しています（nrt のサーバーが止まっているかもしれません）");
     wake = await navigator.wakeLock?.request("screen").catch(() => {});
   } catch (e) { stop(); add("bad", "始められませんでした: " + e.message); }

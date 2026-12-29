@@ -34,6 +34,15 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await pick("bb"); await hook("aa", { hook_event_name: "Stop", last_assistant_message: "x" }); await until("返事あり", () => item("aa")?.unread);
   await pick("aa"); assert.equal(item("aa").unread, false);
 
+  // 物音で止めた文は、後から来た文より先に読み直す
+  await hook("aa", { hook_event_name: "MessageDisplay", message_id: "n1", index: 0, delta: "止められる文です。\n", final: true });
+  const halted = await until("読み上げ", () => got.findLast((m) => m.type === "say" && m.text === "止められる文です。"));
+  await say(0, () => hook("aa", { hook_event_name: "MessageDisplay", message_id: "n2", index: 0, delta: "後から来た文です。\n", final: true }));
+  await until("物音の知らせ", () => last("noise")); got.length = 0;
+  assert.equal((await post("/api/read?first", JSON.stringify([halted.id]))).status, 204);
+  await until("後の文", () => got.some((m) => m.type === "say" && m.text === "後から来た文です。"));
+  assert.deepEqual(got.filter((m) => m.type === "say").map((m) => m.text), ["止められる文です。", "後から来た文です。"]);
+
   await pick("bb"); got.length = 0;
   const asked = hook("aa", { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" }, cwd: "/w/app" });
   await until("許可待ちの印", () => item("aa")?.ask); assert.ok(!last("ask"));
