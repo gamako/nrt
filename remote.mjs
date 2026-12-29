@@ -1,5 +1,6 @@
 // 登録した別の機械につなぐ。ssh を 1 本張って向こうで中継（relay.mjs）を動かし、そこの claude を、この機械のものと同じように扱えるようにする
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
@@ -19,6 +20,7 @@ const UNSURE = "機械との接続が切れました。届いたか分かりま�
 
 // 向こうから届くものは信用しない。形の違うものは捨てる（手元のサーバーごと落ちないように）
 const isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+const text = (x) => (typeof x === "string" ? x : "");
 const TEXTS = ["hook_event_name", "session_id", "transcript_path", "agent_id", "message_id", "delta", "last_assistant_message", "prompt", "source", "notification_type", "tool_name", "cwd", "permission_mode"];
 function cleanHook(h) {
   const out = { final: h.final === true, tool_input: isObject(h.tool_input) ? h.tool_input : {} };
@@ -30,7 +32,7 @@ function cleanPast(list) {
   return (Array.isArray(list) ? list : []).filter(isObject).map((x) => {
     if (typeof x.note === "string") return { note: x.note };
     if (Array.isArray(x.ai)) return { ai: x.ai.filter((y) => typeof y === "string" || (isObject(y) && typeof y.show === "string")).map((y) => (typeof y === "string" ? y : { show: y.show, code: !!y.code, main: !!y.main })) };
-    return { me: String(x.me ?? ""), files: (Array.isArray(x.files) ? x.files : []).filter((f) => typeof f === "string") };
+    return { me: text(x.me), files: (Array.isArray(x.files) ? x.files : []).filter((f) => typeof f === "string") };
   });
 }
 
@@ -39,10 +41,11 @@ class Remote extends State {
   plain = true;
   constructor(host, m) {
     super(); const ask = (act, ...a) => host.call(m.c, act, a);
-    Object.assign(this, { host: host.name, client: `${host.name}:${m.c}`, cwd: String(m.cwd), born: String(m.born), pasteDir: host.pasteDir });
-    this.terminal = { kind: m.kind, name: String(m.name), blocked: () => ask("blocked"), working: () => ask("working").catch(() => false), prompt: (text) => ask("prompt", text), keys: (...k) => ask("keys", ...k) };
+    Object.assign(this, { host: host.name, client: `${host.name}:${m.c}.${createHash("sha256").update(text(m.born)).digest("hex").slice(0, 8)}`, cwd: text(m.cwd), born: text(m.born), // 番号が使い回されても、別の相手になる
+      pasteDir: host.pasteDir });
+    this.terminal = { kind: m.kind, name: text(m.name), blocked: () => ask("blocked"), working: () => ask("working").catch(() => false), prompt: (text) => ask("prompt", text), keys: (...k) => ask("keys", ...k) };
     this.past = async () => cleanPast(await ask("past"));
-    this.paste = async (name, bytes) => String(await ask("paste", name, bytes.toString("base64")));
+    this.paste = async (name, bytes) => text(await ask("paste", name, bytes.toString("base64")));
   }
 }
 
@@ -57,7 +60,7 @@ class Host {
     const beat = setInterval(() => { if (ready) send(p.stdin, { t: "beat" }); if (Date.now() - this.seen > 35000) p.kill("SIGKILL"); }, 10000);
     lines(p.stdout, (l) => {
       this.seen = Date.now();
-      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") why = String(m.why).slice(0, 200); if (this.ssh === p && isObject(m)) this.take(m); return; }
+      if (ready) { let m; try { m = JSON.parse(l); } catch { return; } if (m?.t === "bye") why = text(m.why).slice(0, 200); if (this.ssh === p && isObject(m)) try { this.take(m); } catch (e) { this.use.log("remote", this.name, e.message); } return; }
       if (!l.startsWith(HELLO)) return;
       const x = l.slice(HELLO.length).trim();
       if (x === String(VERSION)) { ready = true; return; }
@@ -88,15 +91,15 @@ class Host {
     });
   }
   take(m) {
-    if (m.t === "hello") { this.pasteDir = String(m.pasteDir); this.up = true; this.why = ""; this.wait = FIRST; this.use.log("remote", this.name, "つながりました"); this.use.state(); }
+    if (m.t === "hello") { this.pasteDir = text(m.pasteDir); this.up = true; this.why = ""; this.wait = FIRST; this.use.log("remote", this.name, "つながりました"); this.use.state(); }
     if (!this.up) return;
     if (m.t === "added" && /^p\d+$/.test(m.c) && Object.hasOwn(KINDS, m.kind) && !this.list.has(m.c)) { const s = new Remote(this, m); this.list.set(m.c, s); this.use.added(s); }
     if (m.t === "removed") { const s = this.list.get(m.c); this.list.delete(m.c); if (s) this.use.removed([s], false); }
-    if (m.t === "result") { const c = this.calls.get(m.n); this.calls.delete(m.n); if (m.e != null) c?.no(new Error(String(m.e))); else c?.ok(m.v); }
+    if (m.t === "result") { const c = this.calls.get(m.n); this.calls.delete(m.n); if (m.e != null) c?.no(new Error(text(m.e))); else c?.ok(m.v); }
     if (m.t === "hookClosed") { this.hooks.get(m.n)?.(); this.hooks.delete(m.n); }
     if (m.t === "hook" && this.list.has(m.c) && isObject(m.h)) {
       const p = this.ssh; this.hooks.set(m.n, null);
-      this.use.hook(cleanHook(m.h), `${this.name}:${m.c}`, (f) => { this.hooks.set(m.n, f); }).catch((e) => { this.use.log("remote hook", e.message); }).then((v) => { this.hooks.delete(m.n); send(p.stdin, { t: "reply", n: m.n, v }); });
+      this.use.hook(cleanHook(m.h), this.list.get(m.c).client, (f) => { this.hooks.set(m.n, f); }).catch((e) => { this.use.log("remote hook", e.message); }).then((v) => { this.hooks.delete(m.n); send(p.stdin, { t: "reply", n: m.n, v }); });
     }
   }
   close() { this.closed = true; clearTimeout(this.timer); this.ssh.stdin.end(); this.ssh.kill(); }
@@ -112,7 +115,7 @@ export class Hosts {
     this.time = time;
     let want; try { want = read(); } catch (e) { return this.use.log("remotes", e.message); }
     for (const [name, h] of this.map) if (want[name] !== h.place) { this.map.delete(name); h.close(); h.down("登録を外しました"); }
-    for (const [name, place] of Object.entries(want)) if (!this.map.has(name) && okName(name) && okPlace(String(place))) this.map.set(name, new Host(name, place, this.use));
+    for (const [name, place] of Object.entries(want)) if (!this.map.has(name) && okName(name) && typeof place === "string" && okPlace(place)) this.map.set(name, new Host(name, place, this.use));
     this.use.state();
   }
   view() { return [...this.map.values()].map(({ name, up, why }) => ({ name, up, why })); }

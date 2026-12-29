@@ -22,18 +22,19 @@ function leave(code = 0) {
   if (leaving) return; leaving = true;
   for (const res of waiting.values()) res.writeHead(200).end();
   try { if (statSync(socketFile).ino === mine) rmSync(socketFile); } catch { /* もう無い */ }
-  try { if (readFileSync(serverFile, "utf8") === pointer) rmSync(serverFile); } catch { /* もう無い */ }
+  if (own()) rmSync(serverFile, { force: true });
   setTimeout(() => process.exit(code), 200);
 }
 for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => leave());
 process.stdin.on("end", () => leave()).on("error", () => leave()); process.stdout.on("error", () => leave());
 setInterval(() => { if (Date.now() - beat > 30000) leave(); }, 1000);
 
+/** フックの送り先が、まだ自分か */
+const own = () => { try { return readFileSync(serverFile, "utf8") === pointer; } catch { return false; } };
 function scan() {
   if (leaving) return;
   // ほぼ同時に始まった別の中継に送り先を書き換えられたら、譲る（フックは後のほうに届く）
-  let now = ""; try { now = readFileSync(serverFile, "utf8"); } catch { /* 消された */ }
-  if (now !== pointer) { out({ t: "bye", why: "向こうで別の nrt が動き始めました" }); return leave(3); }
+  if (!own()) { out({ t: "bye", why: "向こうで別の nrt が動き始めました" }); return leave(3); }
   const { added, removed } = sessions.scan();
   for (const s of removed) out({ t: "removed", c: s.client });
   for (const s of added) out({ t: "added", c: s.client, cwd: s.cwd, born: s.born, kind: s.terminal.kind, name: s.terminal.name });
@@ -53,6 +54,7 @@ const DO = {
 async function call({ n, c, act, a }) {
   try {
     const s = sessions.get(c); if (!s) throw new Error("相手の Claude Code が終わっています");
+    if (leaving || !own()) throw new Error("向こうで別の nrt が動き始めました");
     if (!Object.hasOwn(DO, act)) throw new Error("知らない頼みです: " + act);
     out({ t: "result", n, v: await DO[act](s, ...a) });
   } catch (e) { out({ t: "result", n, e: e.message }); }

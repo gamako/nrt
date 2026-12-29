@@ -15,8 +15,8 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   writeFileSync(dir + "/ssh", `#!${process.execPath}
     const fs = require("fs"), a = process.argv.slice(2);
     if (a.at(-2) === "evil") { // 壊れたものを送ってくる機械
-      const o = (m) => console.log(JSON.stringify(m)); console.log("nrt-relay:1"); o(null); o([1]); o({ t: "hello" }); o({ t: "added", c: "p1", cwd: null, kind: "tmux" }); o({ t: "added", c: "x:1", kind: "tmux" });
-      o({ t: "hook", n: 1, c: "p1", h: { hook_event_name: "MessageDisplay", message_id: "m", index: 5, delta: { a: 1 } } }); o({ t: "hook", n: 2, c: "p1", h: null }); o({ t: "result", n: 99 });
+      const o = (m) => console.log(JSON.stringify(m)); console.log("nrt-relay:1"); o(null); o([1]); o({ t: "hello", pasteDir: { toString: 1 } }); o({ t: "added", c: "p1", cwd: null, kind: "tmux" }); o({ t: "added", c: "x:1", kind: "tmux" });
+      o({ t: "hook", n: 1, c: "p1", h: { hook_event_name: "MessageDisplay", message_id: "m", index: 5, delta: { a: 1 } } }); o({ t: "hook", n: 2, c: "p1", h: null }); o({ t: "result", n: 99 }); o({ t: "bye", why: { toString: 1 } });
       require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.t === "call") o({ t: "result", n: m.n, v: [null, 3, { ai: [null, { show: 1 }] }, { me: {}, files: [null] }] }); }).on("close", () => process.exit()); return;
     } console.log("ようこそ"); fs.appendFileSync("${dir}/calls", JSON.stringify(a.slice(a.indexOf("--"), -1)) + "\\n");
     const p = require("child_process").spawn("/bin/sh", ["-c", a.at(-1)], { stdio: ["pipe", "pipe", "inherit"], env: { HOME: "${far}", SHELL: "/bin/sh", PATH: "${far}/bin:${dirname(process.execPath)}:/usr/bin:/bin" } });
@@ -27,10 +27,11 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
   const link = () => readFileSync(dir + "/link", "utf8").split(" ").map(Number);
   const host = () => last("list")?.hosts.find((h) => h.name === "box");
 
-  const { pid, fire } = await natural(t, dir, far, "%9"), me = "box:p" + pid;
+  const { pid, fire } = await natural(t, dir, far, "%9"); let me;
   assert.equal(await fire({ hook_event_name: "SessionStart", source: "startup" }, "register"), "");
   claude("aa", "%1", "app"); const server = start(); await up(); await connect();
-  await until("別の機械の相手", () => item(me)); assert.equal(host().up, true); assert.equal(readFileSync(dir + "/calls", "utf8"), '["--","me@far"]\n');
+  const find = (head) => last("list")?.items.find((x) => x.client.startsWith(head))?.client;
+  me = await until("別の機械の相手", () => find(`box:p${pid}.`)); assert.equal(host().up, true); assert.equal(readFileSync(dir + "/calls", "utf8"), '["--","me@far"]\n');
 
   await pick(me); await say(1); await until("声が届く", () => /%9 .*一つ目です。[\s\S]*%9 <Enter>/.test(typed())); assert.doesNotMatch(typed(), /%1 /);
   assert.match((await fire({ hook_event_name: "UserPromptSubmit", prompt: "[声 10:00:00〜10:00:01] やって" }, "register")).hookSpecificOutput.additionalContext, /声で行われている/);
@@ -67,7 +68,7 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
 
   // 壊れたものが届いても、サーバーは落ちず、ほかの相手と話せる
   assert.equal(remote("add", "a&b", "x").status, 1); assert.equal(remote("add", "evil", "evil").status, 0);
-  await until("壊れた機械の相手", () => item("evil:p1")); await pick("evil:p1"); await sleep(700);
+  await pick(await until("壊れた機械の相手", () => find("evil:p1."))); await sleep(700);
   await pick("aa"); await say(2); await until("ほかの相手に届く", () => /%1 .*二つ目です。/.test(typed())); assert.equal(remote("remove", "evil").status, 0);
 
   assert.equal(remote("remove", "box").status, 0); await until("一覧から消える", () => !host() && !item(me)); await until("向こうの片付け", () => !existsSync(plain + "/server"));
