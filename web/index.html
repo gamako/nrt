@@ -142,6 +142,7 @@ function cut(list) {
   all.button = b; b.className = "more"; b.textContent = "▶ 続きを読む";
   const resume = all.resume = async (first) => {
     if (!on) return add("note", ELSEWHERE);
+    if (look) return add("note", "「こちらで使う」を押すと読めます");
     if (quiet && !first) await setQuiet(false);
     b.disabled = true; if (cutoff === all) cutoff = null;
     for (const s of all) { spans.set(s.num, s); s.classList.remove("cut"); }

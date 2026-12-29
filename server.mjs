@@ -140,7 +140,10 @@ async function choose(s, take) {
 }
 function remember() { try { writeFileSync(currentFile, looking ? "" : current.client + (current.host ? "\n" + current.born : ""), { mode: 0o600 }); } catch (e) { log("current", e.message); } } // 見ているだけのものは覚えない（起動し直したときに、取り返さない）
 /** ほかの画面に移った。会話は見られるままにする */
-function lose() { release(current); looking = true; epoch++; queue = []; making = null; remember(); tell({ type: "away" }); tellList(); }
+function lose() { release(current); looking = true; epoch++; queue = []; making = null; remember(); tell({ type: "away" }); tellList();
+  // 話している途中の声や、渡す前の言葉は捨てる。移った後の分まで、あとで届かないように
+  cancels++; if (to === current) forgetWords(); segments = segments.filter((x) => x.s !== current); for (const x of uttering.values()) if (x.s === current) x.s = null;
+}
 function select(s, look = false) {
   if (s === current && look === looking) return;
   if (s === current && look) return lose();
@@ -454,7 +457,7 @@ const card = (s, a, isHeld) => tellTo(s, { type: "ask", id: a.id, tool: a.tool, 
 /** 画面のボタン。待っている確認にも、保留にしたものにも使う */
 async function press(id, allow) {
   const s = sessions.asking(id);
-  if (!s) return false;
+  if (!s || barred(s)) return false;
   if (s.pending?.id === id) { s.pending.done(allow ? "allow" : "deny"); return true; }
   const a = s.held.get(id);
   s.held.delete(id);
@@ -462,7 +465,7 @@ async function press(id, allow) {
   if (allow) {
     s.approved.set(a.key, Date.now() + 600e3);
     const ok = await enter(s, `[画面] 保留にしていた操作を許可した。同じ内容でもう一度実行して。${a.tool}: ${typed(a.text).slice(0, 300)}`, same).catch((e) => { fail("入力できませんでした", e); return false; });
-    if (!ok) { s.approved.delete(a.key); if (same()) { s.held.set(id, a); card(s, a, true); } return true; }
+    if (!ok) { s.approved.delete(a.key); if (same()) { s.held.set(id, a); if (!barred(s)) card(s, a, true); } return true; }
   }
   tellList();
   tellTo(s, { type: "answered", id, text: allow ? "（保留の操作を許可）" : "（保留の操作をやめた）", busy: allow });
@@ -688,6 +691,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/read") {
       const items = JSON.parse(await body(req, 1e5)).map((id) => ({ id, text: texts.get(id) })).filter((x) => x.text);
+      if (looking) return end(409);
       current?.hushed.clear();
       if (url.searchParams.has("first")) { queue.unshift(...items); holdUntil = 0; } else queue.push(...items);
       return end(items.length ? 204 : 404);

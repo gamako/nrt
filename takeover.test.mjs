@@ -50,6 +50,9 @@ test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t
   // 待っている間に移ると、端末の確認画面に戻る。前の相手は離れて空く
   assert.equal((await take(near, there().client)).status, 204); assert.equal(await asked, ""); await until("移る", () => has(near, there()) && far.item(me).elsewhere && far.item(me).current && far.last("list").look);
   assert.ok(far.last("away")); assert.equal(far.last("gone"), undefined); await until("前の相手は空く", () => !far.item(two).elsewhere); await far.pick(two);
+  // 話している途中で移ったら、その声は捨てる。すぐ取り返しても、後から届かない。見るだけの間は、読み直しも断る
+  await take(far, me); await far.say(3, async () => { await take(near, there().client); await until("移る", () => far.last("list").look); }); await take(far, me); await sleep(400); assert.doesNotMatch(far.typed(), /えっと/);
+  await take(near, there().client); await until("移る", () => far.last("list").look); assert.equal((await far.post("/api/read", "[1]")).status, 409); await far.pick(two);
   // 取られた側が渡しそこねた言葉は、届かない
   assert.equal((await far.post("/api/type?client=" + me, "だめ")).status, 502); assert.doesNotMatch(far.typed(), /だめ/);
 
