@@ -359,7 +359,7 @@ function tray(items) {
     const d = document.createElement("div"), x = document.createElement("button"); x.textContent = "×"; x.title = "これを渡さない"; x.setAttribute("aria-label", x.title);
     x.onclick = () => { x.disabled = true; post("/api/detach?id=" + it.id); };
     d.append(pasted(it), x); return d;
-  }), "次に話す言葉と一緒に渡します");
+  }), "次に話すか、文字で送ると、一緒に渡します");
 }
 async function paste(e, data) {
   const to = client; // 送っている間に切り替えても、貼ったときの相手に付ける
