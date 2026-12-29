@@ -55,9 +55,9 @@ export NRT_WEB_KEY
 # 自分のサーバーとは、自分だけが開けるソケットで話す。別のプログラムに合言葉を渡さないため、ポートには送らない
 ask() { curl -q -sf -m 3 --noproxy '*' --unix-socket "$NRT_STATE/server.sock" -H @"$NRT_STATE/hook-header" "${@:2}" "http://localhost/api/$1" 2>/dev/null || true; }
 used() { (exec 3<>"/dev/tcp/127.0.0.1/$NRT_PORT") 2>/dev/null; }
-stop() { # 本当に止まるまで待つ
+stop() { # 本当に止まり、ポートも空くまで待つ
     ask stop -X POST
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -n "$(ask ping)" ] || return 0; sleep 0.2; done
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -n "$(ask ping)" ] || used || return 0; sleep 0.2; done
     echo "サーバーが止まりません。記録: $NRT_STATE/nrt.log" >&2; exit 1
 }
 if [ "${1:-}" = stop ]; then
