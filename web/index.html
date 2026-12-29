@@ -30,7 +30,7 @@ button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:5
 .ask{padding:.8rem 1rem;border:2px solid light-dark(#b25a00,#ffb566);border-radius:1rem;background:var(--card)}.ask.held{border:1px dashed var(--dim)}
 .ask b{display:block}.ask pre{margin:.5rem 0;max-height:12rem;overflow:auto;font:.85rem/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .ask div{display:flex;gap:.6rem;justify-content:flex-end}
-#mute,#quiet,#gear,#stop{display:grid;place-items:center;width:2.9rem;height:2.2rem}#bar #mute,#bar #quiet,#bar #gear{padding:0}#bar #gear{border-color:transparent;color:var(--dim)}#bar #gear:hover{color:inherit}#mute[hidden],#quiet[hidden],#stop[hidden]{display:none}#bar #stop{padding:0;color:light-dark(#4d7a12,#b4dc6a)}#bar #stop svg{fill:currentColor}#bar #mute.off{color:light-dark(#b3261e,#ff9d94);border:1px solid currentColor}#bar svg,#write svg,#hint svg{width:1.35rem;height:1.35rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
+#mute,#quiet,#gear{display:grid;place-items:center;width:2.9rem;height:2.2rem}#bar #mute,#bar #quiet,#bar #gear{padding:0}#bar #gear{border-color:transparent;color:var(--dim)}#bar #gear:hover{color:inherit}#mute[hidden],#quiet[hidden]{display:none}#log>#reading{padding-top:0;margin-top:-.8rem;align-items:flex-start}#log>#reading[hidden]{display:none}#stop{font-size:.8rem;font-weight:500;padding:.2rem .8rem;color:var(--dim)}#stop:hover{color:inherit;border-color:currentColor}#bar #mute.off{color:light-dark(#b3261e,#ff9d94);border:1px solid currentColor}#bar svg,#write svg,#hint svg{width:1.35rem;height:1.35rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
 footer{border-top:1px solid var(--line);background:var(--card);padding:.45rem 1rem max(.45rem,env(safe-area-inset-bottom))}
 footer>*{max-width:42rem;margin:0 auto}#write{display:flex;gap:.5rem;align-items:end;margin-bottom:.45rem}#write button{font-size:.85rem;padding:.35rem .85rem;white-space:nowrap}#write #file{display:grid;place-items:center;width:2.35rem;height:2.35rem;padding:0;border-color:transparent}#write #file:hover{background:var(--bg)}#write #file[hidden]{display:none}footer>small{justify-content:flex-end}#settings .dim{margin:.3rem 0 0}#settings{width:min(26rem,calc(100vw - 2rem))}#settings fieldset{border:0;padding:0;margin:0 0 1.1rem}#settings legend{font-weight:600;font-size:.9rem;padding:0;margin-bottom:.3rem}#settings label{display:flex;gap:.6rem;align-items:baseline;padding:.35rem 0;cursor:pointer}#settings label b{font-weight:500}#settings label small{display:block;margin:0}#words{flex:1;min-width:0;resize:none;field-sizing:content;max-height:8.5rem;font:inherit;font-size:1rem;line-height:1.5;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.8rem;padding:.35rem .8rem}
 #bar{display:flex;align-items:center;gap:.5rem}
@@ -58,8 +58,8 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 </style>
 <body data-state="off">
 <nav id="who" aria-label="話す相手" hidden></nav>
-<div id="view"><main id="log"><div id="list"></div><div id="hint" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
-<footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="stop" title="今の返事の読み上げを止める（Esc）" aria-label="読むのを止める" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button><button id="gear" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
+<div id="view"><main id="log"><div id="list"></div><div id="reading" hidden><button id="stop" title="今の返事の読み上げを止める（Esc）">■ 読むのを止める</button></div><div id="hint" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
+<footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="gear" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
 <small><button id="spend" hidden></button></small></footer>
 <dialog id="settings" aria-labelledby="settings-title"><h2 id="settings-title">設定</h2>
 <fieldset><legend>聞き取り</legend>
@@ -221,14 +221,21 @@ function playing() { showStop(); ear?.postMessage({ playing: nodes.length > 0 })
 const audio = async () => { ctx ??= new AudioContext(); await ctx.resume(); return ctx; };
 /** 読んでいる間だけ出す、止めるボタン。Claude の作業は止めない */
 let hushing = false; // 押してから、サーバーが読み残しを捨て終わるまで。その間に届いた声は鳴らさない
-const showStop = () => { $("stop").hidden = !(nodes.length || waiting.length); };
-async function stopReading() { if ($("stop").hidden) return; hushing = true; unsure = false; cutoff = null; hush(); const r = await post("/api/hush"); if (!r?.ok) hushing = false; }
+let gone = 0; // 文と文の間で消えたり出たりしないように、少し待ってから消す
+const isReading = () => nodes.length > 0 || waiting.length > 0;
+const hideStop = () => { clearTimeout(gone); gone = 0; $("reading").hidden = true; far(); };
+function showStop() {
+  if (!isReading()) { if (!gone && !$("reading").hidden) gone = setTimeout(hideStop, 1000); return; }
+  clearTimeout(gone); gone = 0;
+  if ($("reading").hidden) { $("reading").hidden = false; follow(); }
+}
+async function stopReading() { if ($("reading").hidden) return; hideStop(); hushing = true; unsure = false; cutoff = null; hush(); const r = await post("/api/hush"); if (!r?.ok) hushing = false; }
 $("stop").onclick = stopReading;
 function hush() {
   round++; at = 0; jobs = []; chain = Promise.resolve();
   for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
   cut(waiting.splice(0));
-  playing();
+  playing(); hideStop();
 }
 /** kome-tts に作らせる。一つずつ頼み、割り込まれたら残りは頼まない */
 let worker = null, jobs = [], making = null, jobId = 0;
