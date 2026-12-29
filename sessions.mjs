@@ -19,7 +19,7 @@ export class Session {
   unread = false;      // 選んでいない間に返事が終わったか
   briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
   constructor({ client, cwd, pid, born, terminal, env, file, plain = false, transcript = "" }) {
-    Object.assign(this, { client, cwd, pid, file, plain, transcript });
+    Object.assign(this, { client, cwd, pid, file, plain, transcript, env });
     // 登録したときと起動時刻が違えば、番号が使い回された別のプロセス
     this.born = bornAtSync(pid); if (!this.born || (born && born !== this.born)) throw new Error("gone");
     const [kind, ...place] = terminal.split(" ");

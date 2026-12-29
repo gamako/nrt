@@ -27,6 +27,7 @@ nrt install    # 普段の claude とつなぐプラグインを入れる（初�
 一覧に出ない `claude` は、プラグインを入れる前から動いていたもの。`/reload-plugins` と打ち、何か 1 つ話しかけると出る。
 
 - 声は、話し始めたときに選んでいた 1 つだけに届く。話している途中で切り替えても変わらない。
+- 一覧は、Herdr・Rex などの道具ごとにまとまり、頭にその印が付く（Herdr Core は「C」の付いた印）。
 - 選んでいない相手の返事は読み上げず、一覧に「返事あり」「許可待ち」と出る。
 - 許可の確認は、画面で選んでいる相手の分だけ画面に出る（60 秒答えないと保留になる）。ほかは、普段どおり端末で答える。
 - 話していた相手が終わっても、ほかの相手には自動で切り替えない。
@@ -95,9 +96,9 @@ ssh -L 8790:127.0.0.1:8790 接続先
 - `terminals.mjs`: 自分のいるペインを見つけて、文字とキーを送る。道具ごとの違いはここだけにあり、足すときは `KINDS` に 1 つ足す
 - `wrap.mjs`: tmux などの外で起動したときに、端末と `claude` の間に入る
 - `text.mjs`: 文字の処理。`node --test` で確かめる（`server.test.mjs` と `plugin.test.mjs` は、偽物の端末と API でサーバー全体を動かす）
-- `web/`: 画面。`mic.js` はマイクの声の切り出し、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し
+- `web/`: 画面。`mic.js` はマイクの声の切り出し、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し、`herdr/` は Herdr のロゴの写し（Rex の印は、手元のアプリから読み出す）
 
 手元で直しながら使うときは、フォルダーの中で `npm link`。
 
 ## ライセンス
-MIT（`LICENSE`）。`web/kome/` は [kome-tts](https://github.com/satoru-net/kome-tts) の写しで、Apache-2.0（`web/kome/LICENSE`・`NOTICE`）。
+MIT（`LICENSE`）。`web/kome/` は [kome-tts](https://github.com/satoru-net/kome-tts) の写しで、Apache-2.0（`web/kome/LICENSE`・`NOTICE`）。`web/herdr/` は [Herdr](https://github.com/herdrdev/herdr) のロゴの写しで、Apache-2.0（`web/herdr/LICENSE`）。

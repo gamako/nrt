@@ -1,4 +1,5 @@
 // 声と Claude Code の間に立つ。ブラウザ ⇄ ここ ⇄ 端末の道具（入力）・フック（返事）
+import { execFile } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -397,6 +398,20 @@ function known(path) {
 
 // ---- 受け口（127.0.0.1 だけ）
 const files = { "/": ["index.html", "text/html; charset=utf-8"], "/mic.js": ["mic.js", "text/javascript"], "/voice.js": ["voice.js", "text/javascript"] };
+files["/icon/herdr"] = ["herdr/logo.svg", "image/svg+xml", "max-age=86400"];
+/** Rex の印は、この機械に入っているアプリから取り出す（配布できないので、写しは持たない）。Mac 以外や、見つからないときは null */
+let rexIcon;
+async function rexImage() {
+  const app = [...sessions.list.values()].find((s) => s.env?.REX_APP)?.env.REX_APP;
+  if (rexIcon || !app) return rexIcon ?? null;
+  const run = (...a) => new Promise((ok, no) => execFile(...a, { timeout: 5000 }, (e, out) => (e ? no(e) : ok(out.trim()))));
+  const out = stateDir + "/rex-icon.png";
+  try {
+    const name = await run("/usr/bin/plutil", ["-extract", "CFBundleIconFile", "raw", app + "/Contents/Info.plist"]);
+    await run("/usr/bin/sips", ["-s", "format", "png", "-Z", "64", `${app}/Contents/Resources/${name.replace(/(\.icns)?$/, ".icns")}`, "--out", out]);
+    return rexIcon = readFileSync(out);
+  } catch (e) { log("rex icon", e.message); return null; }
+}
 for (const f of ["index.js", "mame-yomi.js", "matmul.js", "kome.wasm", "mame-yomi.lzma", "words.lzma", "voice.lzma"]) files["/kome/" + f] = ["kome/" + f, { js: "text/javascript", wasm: "application/wasm" }[f.split(".").pop()] ?? "application/octet-stream", "max-age=86400"];
 async function body(req, max) {
   const parts = []; let n = 0;
@@ -444,6 +459,7 @@ async function serve(req, res) {
       if (url.pathname === "/api/status") { rescan(); return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(sessions.view(current).map((x) => `${x.current ? "*" : " "} ${x.name}  ${x.title}\n`).join("")); }
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
+      if (url.pathname === "/icon/rex") { const b = await rexImage(); return b ? res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" }).end(b) : end(404); }
       if (url.pathname === "/api/voices") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ voicevox: await hasVoicevox() }));
       if (url.pathname === "/api/list") { rescan(); return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(sessions.view(current))); }
       if (url.pathname === "/api/history") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(((s) => JSON.stringify({ client: s?.client ?? null, items: s ? past(s) : [] }))(sessions.get(url.searchParams.get("client")) ?? current));

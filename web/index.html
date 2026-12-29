@@ -51,6 +51,7 @@ small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;
 #who{display:flex;gap:.4rem;overflow-x:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}#who[hidden]{display:none}
 #who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}.group{display:flex;align-items:center;gap:.4rem;flex:none}.group+.group{margin-left:.5rem;padding-left:.9rem;border-left:1px solid var(--line)}
 .group i{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:.45rem;font:700 .7rem/1 system-ui,sans-serif;color:#fff;background:#6b7065}.group i[data-tool=Herdr]{background:#2f6fb0}.group i[data-tool="Herdr Core"]{background:#7a52b3}.group i[data-tool=Rex]{background:#b2541a}.group i[data-tool=tmux]{background:#2f7d4a}
+.group i.pic{position:relative;background:none}.pic img{width:100%;height:100%;border-radius:.4rem;object-fit:contain}.pic b{position:absolute;right:-.3rem;bottom:-.3rem;display:grid;place-items:center;width:.95rem;height:.95rem;border-radius:50%;background:#7a52b3;font-size:.6rem;outline:2px solid var(--card)}
 #who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
 </style>
 <body data-state="off">
@@ -234,6 +235,14 @@ function play(id, span, own) {
     nodes.push(n); playing(); n.onended = () => { finish(); nodes = nodes.filter((x) => x !== n); playing(); };
   }).catch((e) => { finish(); if (mine === round) add("bad", "鳴らせませんでした: " + e.message); });
 }
+/** 道具の印。画像が無ければ頭文字にする。Herdr Core は Herdr と同じ絵なので、「C」を重ねて見分ける */
+function mark(i, tool) {
+  const letter = { Herdr: "H", "Herdr Core": "HC", Rex: "R", tmux: "T" }[tool] ?? "·", src = { Herdr: "/icon/herdr", "Herdr Core": "/icon/herdr", Rex: "/icon/rex" }[tool];
+  if (!src || missing.has(src)) { i.textContent = letter; return; }
+  const img = make("img"); img.src = src; img.alt = ""; img.onerror = () => { missing.add(src); i.className = ""; i.textContent = letter; };
+  i.className = "pic"; i.append(img); if (tool === "Herdr Core") { const c = make("b"); c.textContent = "C"; i.append(c); }
+}
+const missing = new Set();
 /** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
 let client, choosing = false; // 今、会話を出している相手
 function who(items) {
@@ -241,7 +250,7 @@ function who(items) {
   $("who").hidden = items.length === 1 && !choosing;
   if (!items.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
   // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
-  $("who").replaceChildren(...Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); i.textContent = { Herdr: "H", "Herdr Core": "HC", Rex: "R", tmux: "T" }[tool] ?? "·"; i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
+  $("who").replaceChildren(...Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
     b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
     b.onclick = async () => { const r = await post("/api/select?client=" + x.client); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
