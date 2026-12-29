@@ -1,7 +1,8 @@
-// つながっている Claude Code の一覧と、1 つずつの状態。nrt が書いた登録ファイル（番号.json）から作るので、サーバーを起動し直しても元に戻る
-import { readFileSync, readdirSync, rmSync } from "node:fs";
+// つながっている Claude Code の一覧と、1 つずつの状態。登録ファイルから作るので、サーバーを起動し直しても元に戻る。
+// 登録ファイルは、nrt claude で起動したものは nrt が（番号.json）、普段どおり起動したものはプラグインのフックが（claude の PID）書く
+import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { open } from "./terminals.mjs";
+import { choose, open, parents } from "./terminals.mjs";
 
 export class Session {
   turn = false;        // Claude が作業中か（フックで知る）
@@ -16,17 +17,36 @@ export class Session {
   screen = [];         // 画面に出した文と時刻
   attached = [];       // 貼ったもののうち、まだ渡していないもの
   unread = false;      // 選んでいない間に返事が終わったか
-  constructor({ client, cwd, pid, terminal, env }) {
-    Object.assign(this, { client, cwd, pid });
+  briefed = undefined; // 声で話すときの説明書を渡した会話の番号（普段どおり起動したものだけ）
+  constructor({ client, cwd, pid, terminal, env, file, plain = false, transcript = "" }) {
+    Object.assign(this, { client, cwd, pid, file, plain, transcript });
     const [kind, ...place] = terminal.split(" ");
     this.terminal = open({ kind, id: place.join(" ") }, () => this.turn, env);
   }
 }
 
+/** 届いた順が入れ替わることのある、返事の切れ端を並べ直す。欠けた分は少し待って、来なければあきらめる */
+export class Ordered {
+  next = 0; early = new Map();
+  constructor(use, wait = 500) { this.use = use; this.wait = wait; }
+  push(index, x) {
+    if (!(index > this.next)) { this.use(x); if (index === this.next) this.next++; } else this.early.set(index, x);
+    while (this.early.has(this.next)) { const y = this.early.get(this.next); this.early.delete(this.next++); this.use(y); }
+    clearTimeout(this.timer);
+    if (this.early.size) this.timer = setTimeout(() => { this.next = Math.min(...this.early.keys()); const y = this.early.get(this.next); this.early.delete(this.next); this.push(this.next, y); }, this.wait);
+  }
+}
+/** フックが書いた「名前=値」の行を読む */
+function readPlain(file, pid) {
+  const env = Object.fromEntries(readFileSync(file, "utf8").split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  const { cwd, transcript, ...rest } = env, t = choose(parents(pid), rest);
+  return t && cwd ? { client: "p" + pid, cwd, transcript, pid, terminal: `${t.kind} ${t.id}`, env: rest, file, plain: true } : null; // どの道具の中でもなければ、文字を送れない
+}
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 export class Sessions {
   list = new Map();
-  constructor(dir, alive = running) { this.dir = dir; this.alive = alive; }
+  skipped = new Map(); // 話せないと分かった登録ファイル → 更新時刻
+  constructor(dir, plainDir, { alive = running, plain = readPlain } = {}) { Object.assign(this, { dir, plainDir, alive, plain }); }
   /** 登録ファイルを読み直す。終わったものはファイルも消す。増えたものと減ったものを返す */
   scan() {
     const added = [], removed = [];
@@ -34,12 +54,23 @@ export class Sessions {
     for (const f of names) {
       const client = f.slice(0, -5);
       if (this.list.has(client)) continue;
-      let s; try { s = new Session({ ...JSON.parse(readFileSync(`${this.dir}/${f}`, "utf8")), client }); } catch { continue; } // 書いている途中か、壊れている
+      const file = `${this.dir}/${f}`;
+      let s; try { s = new Session({ ...JSON.parse(readFileSync(file, "utf8")), client, file }); } catch { continue; } // 書いている途中か、壊れている
       this.list.set(client, s); added.push(s);
     }
-    for (const s of this.list.values()) if (!this.alive(s.pid)) {
-      this.list.delete(s.client); rmSync(`${this.dir}/${s.client}.json`, { force: true }); removed.push(s);
+    let pids = []; try { pids = readdirSync(this.plainDir).filter((f) => /^\d+$/.test(f)).map(Number); } catch { /* プラグインが無い */ }
+    for (const pid of pids) {
+      const file = `${this.plainDir}/${pid}`;
+      if (!this.alive(pid)) { if (!this.list.has("p" + pid)) rmSync(file, { force: true }); continue; }
+      try {
+        const time = statSync(file).mtimeMs;
+        if (this.list.has("p" + pid) || this.skipped.get(file) === time) continue;
+        const found = this.plain(file, pid);
+        if (!found) { this.skipped.set(file, time); continue; }
+        const s = new Session(found); this.list.set(s.client, s); added.push(s);
+      } catch { continue; }
     }
+    for (const s of this.list.values()) if (!this.alive(s.pid)) { this.list.delete(s.client); rmSync(s.file, { force: true }); removed.push(s); }
     return { added: added.filter((s) => this.list.has(s.client)), removed };
   }
   get(client) { return this.list.get(client) ?? null; }

@@ -1,0 +1,14 @@
+{
+  "name": "nrt",
+  "description": "声で話せる Claude Code",
+  "owner": {
+    "name": "gamako"
+  },
+  "plugins": [
+    {
+      "name": "nrt",
+      "source": "./plugin",
+      "description": "普段どおり起動した claude を、nrt の画面から声で話せるようにする"
+    }
+  ]
+}

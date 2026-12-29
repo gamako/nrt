@@ -1,0 +1,8 @@
+{
+  "name": "nrt",
+  "version": "0.1.0",
+  "description": "普段どおり起動した claude を、nrt の画面から声で話せるようにする",
+  "author": {
+    "name": "gamako"
+  }
+}

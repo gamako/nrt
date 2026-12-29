@@ -1,0 +1,51 @@
+// サーバーを本当に動かすテストの共通部分。外の API と端末（tmux）は偽物に替える
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import net from "node:net";
+
+export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+export async function until(what, f, ms = 8000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) { const x = await f(); if (x) return x; }
+  assert.fail("来なかった: " + what);
+}
+const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+// 声の 1 バイト目で、聞き取れた言葉を決める。「、」で終わる言葉は、考えている途中と判定する
+const WORDS = ["", "一つ目です。", "二つ目です。", "えっと、", "ストップ"];
+const FAKE = `const real = fetch; globalThis.fetch = async (url, o) => {
+  if (!String(url).startsWith("https://ai-gateway")) return real(url, o);
+  const b = JSON.parse(o.body), json = (x) => new Response(JSON.stringify(x));
+  if (String(url).includes("transcription")) return json({ text: ${JSON.stringify(WORDS)}[Buffer.from(b.audio, "base64")[44]] });
+  const thinking = JSON.parse(b.stateParts[0].text).user_words_so_far.endsWith("、") ? 1 : 0;
+  return json({ answers: { finished: { probability: 1 }, addressed: { probability: 1 }, thinking: { probability: thinking } } });
+};`;
+
+/** 偽物に囲まれたサーバーと、その操作 */
+export async function setup(t) {
+  const dir = mkdtempSync(tmpdir() + "/nrt-test-"), port = await freePort(), key = "k".repeat(32), kids = [];
+  t.after(() => { stream?.abort(); for (const k of kids) k.kill(); rmSync(dir, { recursive: true, force: true }); });
+  mkdirSync(dir + "/bin"); mkdirSync(dir + "/sessions"); mkdirSync(dir + "/pastes"); writeFileSync(dir + "/key", "x");
+  // 偽物の tmux。貼り付けた文と、押したキーを、送り先のペインと一緒に書き残す
+  writeFileSync(dir + "/bin/tmux", `#!/bin/sh
+case $1 in load-buffer) cat >"${dir}/buffer";; paste-buffer) printf '%s %s\\n' "$7" "$(cat "${dir}/buffer")" >>"${dir}/typed";; send-keys) echo "$3 <$4>" >>"${dir}/typed";; esac\n`, { mode: 0o755 });
+  const typed = () => (existsSync(dir + "/typed") ? readFileSync(dir + "/typed", "utf8") : "");
+  const start = () => { const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(FAKE), fileURLToPath(new URL("server.mjs", import.meta.url))], { stdio: "inherit", env: { ...process.env, NRT_PORT: port, NRT_STATE: dir, NRT_WEB_KEY: key, HOME: dir, NRT_KEY_FILE: dir + "/key", NRT_PASTES: dir + "/pastes" } }); kids.push(p); return p; };
+  const claude = (client, pane, name) => { const p = spawn("sleep", ["60"]); kids.push(p); writeFileSync(`${dir}/sessions/${client}.json`, JSON.stringify({ cwd: "/w/" + name, pid: p.pid, terminal: "tmux " + pane, env: { PATH: dir + "/bin:" + process.env.PATH } })); return p; };
+  const base = `http://127.0.0.1:${port}`, browser = { "x-nrt": "1", cookie: `nrt_${port}=${key}` };
+  const post = (path, body) => fetch(base + path, { method: "POST", headers: browser, body });
+  const hook = (client, h) => fetch(base + "/hook", { method: "POST", headers: { "x-nrt": key, "x-nrt-client": client }, body: JSON.stringify(h) });
+  const up = () => until("サーバーの返事", () => fetch(base + "/api/ping", { headers: { "x-nrt": key } }).then((r) => r.ok, () => false));
+  let stream; const got = [];
+  const connect = async () => {
+    stream = new AbortController(); got.length = 0;
+    const r = await fetch(base + "/api/live", { headers: browser, signal: stream.signal });
+    (async () => { let rest = ""; for await (const c of r.body.pipeThrough(new TextDecoderStream())) { const parts = (rest + c).split("\n\n"); rest = parts.pop(); for (const x of parts) if (x.startsWith("data: ")) got.push(JSON.parse(x.slice(6))); } })().catch(() => {});
+    await until("ready", () => got.find((m) => m.type === "ready"));
+  };
+  const last = (type) => got.findLast((m) => m.type === type), item = (client) => last("list")?.items.find((x) => x.client === client);
+  const say = async (n, between) => { await post("/api/start"); await between?.(); await post("/api/segment", Buffer.alloc(8000, n)); };
+  const pick = async (client) => { assert.equal((await post("/api/select?client=" + client)).status, 204); await until("切り替え", () => item(client)?.current); };
+  return { dir, port, key, kids, typed, start, claude, base, browser, post, hook, up, got, connect, disconnect: () => stream.abort(), last, item, say, pick };
+}

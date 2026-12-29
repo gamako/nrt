@@ -16,6 +16,8 @@
     "terminals.mjs",
     "wrap.mjs",
     "voice-prompt.md",
+    "plugin",
+    ".claude-plugin",
     "web"
   ],
   "scripts": {

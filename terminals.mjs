@@ -72,7 +72,7 @@ export function choose(names, env) {
   for (const n of names) for (const [kind, k] of Object.entries(KINDS)) if (k.process?.test(n)) return env[k.env] ? { kind, id: env[k.env] } : null;
   return null;
 }
-function parents(pid) {
+export function parents(pid) {
   const names = [];
   for (let i = 0; pid > 1 && i < 50; i++) {
     let line; try { line = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], { encoding: "utf8" }); } catch { break; }

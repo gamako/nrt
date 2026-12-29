@@ -1,8 +1,23 @@
 #!/bin/bash
-# 声で話せる Claude Code を起動する。引数はそのまま claude に渡す
-# nrt key は Vercel AI Gateway の API キーの登録、nrt url は画面の URL の表示、nrt stop はサーバーを止める
+# Claude Code と声で話すためのサーバーを起動する。使い方は下の usage
 set -eu
 here=$(dirname "$(readlink -f "$0")")
+usage='使い方:
+  nrt            サーバーを起動して、画面の URL を出す
+  nrt install    普段どおり起動した claude とつなぐプラグインを入れる（初めに 1 回）
+  nrt uninstall  そのプラグインを外す
+  nrt status     サーバー・プラグイン・つながっている claude を見る
+  nrt stop       サーバーを止める
+  nrt url        画面の URL を出す
+  nrt key        Vercel AI Gateway の API キーを登録する
+  nrt claude …   声で話す設定で claude を起動する（Herdr・Rex・tmux の外で使うとき）。引数は claude に渡す'
+case ${1:-} in ""|install|uninstall|status|stop|url|key|claude) ;; -h|--help|help) echo "$usage"; exit ;; *) echo "$usage" >&2; exit 1 ;; esac
+case ${1:-} in
+    install)
+        claude plugin marketplace add "$here"; claude plugin install nrt@nrt
+        echo "入れました。すでに動いている claude では /reload-plugins と打ち、その後に何か 1 つ話しかけると、一覧に出ます"; exit ;;
+    uninstall) claude plugin uninstall nrt@nrt; claude plugin marketplace remove nrt; exit ;;
+esac
 export NRT_KEY_FILE=${NRT_KEY_FILE:-$HOME/.config/nrt/vercel-key}
 if [ "${1:-}" = key ]; then
     [ $# = 1 ] || { echo "使い方: nrt key（キーは、この後に貼り付けます）" >&2; exit 1; }
@@ -41,17 +56,31 @@ if [ "${1:-}" = stop ]; then
     esac
     exit
 fi
+if [ "${1:-}" = status ]; then
+    if claude plugin list 2>/dev/null | grep -q 'nrt@nrt'; then echo "プラグイン: 入っています"; else echo "プラグイン: 入っていません（nrt install で入れます）"; fi
+    case $(ask "$api/ping") in
+        200) echo "サーバー: 動いています（ポート ${NRT_PORT}）"; echo "つながっている claude（* は話す相手）:"; curl -s -m 3 -H @"$NRT_STATE/hook-header" "$api/status" ;;
+        000) echo "サーバー: 動いていません" ;;
+        *) echo "サーバー: ポート $NRT_PORT は別のプログラムが使っています" ;;
+    esac
+    exit
+fi
 [ -s "$NRT_KEY_FILE" ] || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
 # 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
 export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
 (umask 077; mkdir -p "$NRT_PASTES")
-# サーバーは 1 つだけ動かし、どの nrt からも使う。この端末を閉じても残るように、端末から切り離して起動する
+# サーバーは 1 つだけ動かし、どの claude からも使う。この端末を閉じても残るように、端末から切り離して起動する
 case $(ask "$api/ping") in
     200) ;;
     000) node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
         require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log" ;;
     *) echo "ポート $NRT_PORT は使用中です（NRT_PORT で変えられます）" >&2; exit 1 ;;
 esac
+if [ "${1:-}" != claude ]; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(ask "$api/ping")" = 200 ] && { echo "nrt の画面: $url"; exit; }; sleep 0.2; done
+    echo "サーバーを起動できませんでした。記録: $NRT_STATE/nrt.log" >&2; exit 1
+fi
+shift
 # この Claude Code の番号。サーバーは、これでどの相手かを見分ける
 NRT_CLIENT=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n'); export NRT_CLIENT
 # 声の言葉を入力する先。tmux などの中なら自分のいるペイン、どれの中でもなければ、claude との間に wrap.mjs を挟む
