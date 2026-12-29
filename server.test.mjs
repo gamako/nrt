@@ -55,6 +55,11 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await post("/api/start?u=long&client=aa"); await post("/api/partial?u=long", Buffer.alloc(40000, 2)); await until("途中の言葉", () => last("heard").text === "二つ目です。");
   await post("/api/partial?u=nobody", Buffer.alloc(40000, 1)); await post("/api/cancel"); await more("途中で取り消し", "cancelled", 2); assert.equal(count("sent"), sents2 + 1); assert.equal(last("heard").text, "二つ目です。");
 
+  // 「この Mac で」は、手元のプログラムだけで文字にする。失敗しても外には送らず、次の声からまた使える
+  await post("/api/careful?on=mac"); let mac = count("sent"); await say(1); await more("手元の言葉", "sent", mac); assert.equal(last("sent").text, "手元の1。");
+  for (const bad of [9, 8]) { const errors = count("error"); mac = count("sent"); await say(bad); await more("失敗の知らせ", "error", errors); await say(2); await more("次の言葉", "sent", mac); assert.equal(last("sent").text, "手元の2。"); }
+  await post("/api/careful?on=0"); mac = count("sent"); await say(1); await more("外で聞き取る", "sent", mac); assert.equal(last("sent").text, "一つ目です。");
+
   // 読みがなと読みの辞書は、声にだけ効く。辞書は、書き足した次の文から効く
   const reads = count("say"); mkdirSync(dir + "/.config/nrt", { recursive: true }); writeFileSync(dir + "/.config/nrt/yomi.txt", "nrt=のりと\n");
   await hook("aa", { hook_event_name: "MessageDisplay", message_id: "y1", index: 0, delta: "これは nrt と{東雲|しののめ}さんの話です。\n", final: true });

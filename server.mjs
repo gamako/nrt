@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { PASTE, Reader, answer, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, voiceTag } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
+import { MacEar, canHear } from "./hear.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const { version } = JSON.parse(readFileSync(here + "package.json", "utf8"));
@@ -52,7 +53,10 @@ function wav(pcm) {
   h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([h, pcm]);
 }
+const macEar = new MacEar(stateDir, log);
+let onMac = false; // この Mac の中で文字にするか。画面で選ぶ。失敗しても、声を外に送って代わりにすることはしない
 async function hear(pcm, s) {
+  if (onMac) return (await macEar.hear(pcm)).trim();
   const r = await gateway("transcription", "microsoft/mai-transcribe-2.5", {
     audio: wav(pcm).toString("base64"), mediaType: "audio/wav", providerOptions: { gateway: noTraining, microsoft: { language: "ja" } },
   }, s.session, { seconds: pcm.length / 32000 });
@@ -541,7 +545,7 @@ async function serve(req, res) {
       const f = files[url.pathname];
       if (f) return res.writeHead(200, { "content-type": f[1], "cache-control": f[2] ?? "no-store" }).end(readFileSync(here + "web/" + f[0]));
       if (url.pathname === "/icon/rex") { const b = await rexImage(); return b ? res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" }).end(b) : end(404); }
-      if (url.pathname === "/api/voices") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ voicevox: await hasVoicevox() }));
+      if (url.pathname === "/api/voices") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ voicevox: await hasVoicevox(), mac: canHear() }));
       if (url.pathname === "/api/list") { rescan(); return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(listing())); }
       if (url.pathname === "/api/history") {
         const s = sessions.get(url.searchParams.get("client")) ?? current, items = s ? await past(s) : [];
@@ -612,7 +616,12 @@ async function serve(req, res) {
       maker = want; return end(204);
     }
     if (url.pathname === "/api/watch") { watching = url.searchParams.get("on") === "1"; return end(204); }
-    if (url.pathname === "/api/careful") { careful = url.searchParams.get("on") === "1"; return end(204); }
+    if (url.pathname === "/api/careful") {
+      const how = url.searchParams.get("on");
+      onMac = how === "mac"; careful = onMac || how === "1"; // 手元なら料金がかからないので、途中の文字と聞き直しも使う
+      if (onMac) macEar.start().catch((e) => fail("この Mac では聞き取れません。設定で、ほかの聞き取り方を選んでください", e)); else macEar.stop();
+      return end(204);
+    }
     if (url.pathname === "/api/hush") { // 今の返事だけ、読み上げをやめる。まだ書いている途中なら、その続きも読まない
       if (current) for (const id of current.readers.keys()) current.hushed.add(id);
       drop(); tell({ type: "hushed" }); return end(204);

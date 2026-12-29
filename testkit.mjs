@@ -31,8 +31,12 @@ export async function setup(t) {
   // 偽物の tmux。貼り付けた文と、押したキーを、送り先のペインと一緒に書き残す
   writeFileSync(dir + "/bin/tmux", `#!/bin/sh
 case $1 in load-buffer) cat >"${dir}/buffer";; paste-buffer) printf '%s %s\\n' "$7" "$(cat "${dir}/buffer")" >>"${dir}/typed";; send-keys) echo "$3 <$4>" >>"${dir}/typed";; esac\n`, { mode: 0o755 });
+  // 偽物の、Mac の文字起こし。言葉の代わりに、声の 1 バイト目を返す。9 なら失敗し、8 なら途中で止まる
+  writeFileSync(dir + "/hear", `#!${process.execPath}
+let b = Buffer.alloc(0); const out = (x) => console.log(JSON.stringify(x)); out({ ready: true });
+process.stdin.on("data", (c) => { b = Buffer.concat([b, c]); while (b.length >= 4 && b.length >= 4 + b.readUInt32LE()) { const n = b.readUInt32LE(), x = b[4]; b = b.subarray(4 + n); if (x === 8) process.exit(1); out(x === 9 ? { error: "だめ" } : { text: "手元の" + x + "。" }); } });\n`, { mode: 0o755 });
   const typed = () => (existsSync(dir + "/typed") ? readFileSync(dir + "/typed", "utf8") : "");
-  const start = () => { const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(FAKE), fileURLToPath(new URL("server.mjs", import.meta.url))], { stdio: "inherit", env: { ...process.env, NRT_PORT: port, NRT_STATE: dir, NRT_WEB_KEY: key, HOME: dir, NRT_KEY_FILE: dir + "/key", NRT_PASTES: dir + "/pastes" } }); kids.push(p); return p; };
+  const start = () => { const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(FAKE), fileURLToPath(new URL("server.mjs", import.meta.url))], { stdio: "inherit", env: { ...process.env, NRT_PORT: port, NRT_STATE: dir, NRT_WEB_KEY: key, HOME: dir, NRT_KEY_FILE: dir + "/key", NRT_PASTES: dir + "/pastes", NRT_HEAR: dir + "/hear" } }); kids.push(p); return p; };
   const claude = (client, pane, name) => { const p = spawn("sleep", ["60"]); kids.push(p); writeFileSync(`${dir}/sessions/${client}.json`, JSON.stringify({ cwd: "/w/" + name, pid: p.pid, terminal: "tmux " + pane, env: { PATH: dir + "/bin:" + process.env.PATH } })); return p; };
   const base = `http://127.0.0.1:${port}`, browser = { "x-nrt": "1", cookie: `nrt_${port}=${createHash("sha256").update("browser " + key).digest("base64url")}` };
   const post = (path, body) => fetch(base + path, { method: "POST", headers: browser, body });
