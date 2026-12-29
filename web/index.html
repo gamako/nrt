@@ -204,7 +204,7 @@ function rest() {
 function hearing(t, words) { state("hear", t); if (words != null) sketch(words); clearTimeout(idle); idle = setTimeout(rest, 8000); }
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "x-nrt": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
-function playing() { mic?.port.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
+function playing() { ear?.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
 /** 音の出入り口。使っていない間は止めておく（動かしたままだと、機械がスリープしなくなる） */
 const audio = async () => { ctx ??= new AudioContext(); await ctx.resume(); return ctx; };
 function hush() {
@@ -264,7 +264,7 @@ function who(items, hosts = []) {
   const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
     const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
     b.textContent = x.name + (mark ? "・" + mark : ""); b.title = x.title; b.setAttribute("aria-pressed", x.current);
-    b.onclick = async () => { if (on && x.client !== client) { mic?.port.postMessage({ split: true }); aim = x.client; } const r = await post("/api/select?client=" + x.client); if (!r?.ok) aim = null; if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
+    b.onclick = async () => { if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } const r = await post("/api/select?client=" + x.client); if (!r?.ok) aim = null; if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
     return b;
   })); return g; });
   // 別の機械は、名前を付けて後ろに並べる
@@ -490,18 +490,30 @@ function level() {
 /** 話した一区切りを送る。始まりと同じ番号を付けて、話し始めたときの相手に届くようにする */
 let utter = "";
 async function send(blob) { const r = await post("/api/segment?u=" + utter, blob); if (r?.status === 409) add("bad", "つなぎ直した直後だったので、渡せませんでした。もう一度話してください。"); }
-let worklet = null;
+let worklet = null, micId = 0;
+/** 声を見分ける別スレッド。用意ができるまで待つ */
+let ear = null, earReady = null;
+const listen = () => earReady ??= new Promise((ok, no) => {
+  const fail = (text) => { ear?.terminate(); ear = earReady = null; no(new Error(text)); };
+  ear = new Worker("/ear.js", { type: "module" });
+  ear.onerror = (e) => { fail(e.message || "声を見分ける部品を読み込めません"); if (!muted) { setMic(false); add("bad", "声を見分ける部品が止まりました。マイクを入れ直してください。"); } };
+  ear.onmessage = ({ data }) => {
+    if (data.type === "ready") return ok();
+    if (data.type === "error") return fail(data.text);
+    if (!mic || data.n !== micId) return; // 止めた後に届いた分は使わない
+    if (data.type === "sound") return void pcm.push(data.pcm);
+    if (data.type === "start") { talking = true; pcm = []; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
+    else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
+  };
+});
 async function openMic() {
   stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   await audio(); await (worklet ??= ctx.audioWorklet.addModule("/mic.js").catch((e) => { worklet = null; throw e; }));
   if (!on) return closeMic();
-  const node = mic = new AudioWorkletNode(ctx, "mic");
-  mic.port.onmessage = ({ data }) => {
-    if (node !== mic) return; // 止めた後に届いた分は使わない
-    if (data instanceof ArrayBuffer) return pcm.push(data);
-    if (data.type === "start") { talking = true; pcm = []; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
-    else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
-  };
+  await listen(); if (!on) return closeMic();
+  mic = new AudioWorkletNode(ctx, "mic");
+  const { port1, port2 } = new MessageChannel();
+  mic.port.postMessage({ to: port1 }, [port1]); ear.postMessage({ from: port2, n: ++micId, playing: nodes.length > 0 }, [port2]);
   const source = ctx.createMediaStreamSource(stream);
   source.connect(mic);
   meter = ctx.createAnalyser(); meter.fftSize = 512; source.connect(meter); level();
@@ -509,7 +521,7 @@ async function openMic() {
 /** マイクそのものを閉じる。話している途中の分は送らずに捨てる */
 function closeMic() {
   for (const t of stream?.getTracks() ?? []) t.stop();
-  mic?.disconnect(); stream = mic = meter = undefined; pcm = [];
+  mic?.disconnect(); ear?.postMessage({ stop: true }); stream = mic = meter = undefined; pcm = [];
   if (talking) { talking = false; unsure = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
 }
 /** マイクの入・切。切っている間も、返事の表示と読み上げは続く。次に開いたときも覚えている */

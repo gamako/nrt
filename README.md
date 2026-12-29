@@ -115,9 +115,9 @@ ssh -L 8790:127.0.0.1:8790 接続先
 - `wrap.mjs`: tmux などの外で起動したときに、端末と `claude` の間に入る
 - `text.mjs`: 文字の処理。`node --test` で確かめる（`server.test.mjs` と `plugin.test.mjs` は、偽物の端末と API でサーバー全体を動かす）
 - `remote.mjs`: 別の機械への SSH と、そこの `claude`。`relay.mjs`: 向こうで動く中継（`ssh` と一緒に始まり、一緒に終わる）。`wire.mjs`: その間の形
-- `web/`: 画面。`mic.js` はマイクの声の切り出し、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し、`herdr/` は Herdr のロゴの写し（Rex の印は、手元のアプリから読み出す）
+- `web/`: 画面。`mic.js` はマイクの音の取り出し、`ear.js` は声の始まりと終わりを見分ける別スレッド（`silero/` の重みを使い、物音では始めない）、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し、`herdr/` は Herdr のロゴの写し（Rex の印は、手元のアプリから読み出す）
 
 手元で直しながら使うときは、フォルダーの中で `npm link`。
 
 ## ライセンス
-MIT（`LICENSE`）。`web/kome/` は [kome-tts](https://github.com/satoru-net/kome-tts) の写しで、Apache-2.0（`web/kome/LICENSE`・`NOTICE`）。`web/herdr/` は [Herdr](https://github.com/herdrdev/herdr) のロゴの写しで、Apache-2.0（`web/herdr/LICENSE`）。
+MIT（`LICENSE`）。`web/kome/` は [kome-tts](https://github.com/satoru-net/kome-tts) の写しで、Apache-2.0（`web/kome/LICENSE`・`NOTICE`）。`web/silero/` は [Silero VAD](https://github.com/snakers4/silero-vad) の重みの写しで、MIT（`web/silero/LICENSE`）。`web/herdr/` は [Herdr](https://github.com/herdrdev/herdr) のロゴの写しで、Apache-2.0（`web/herdr/LICENSE`）。

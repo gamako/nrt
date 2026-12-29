@@ -437,7 +437,7 @@ function known(there, dir) {
 }
 
 // ---- 受け口（127.0.0.1 だけ）
-const files = { "/": ["index.html", "text/html; charset=utf-8"], "/mic.js": ["mic.js", "text/javascript"], "/voice.js": ["voice.js", "text/javascript"] };
+const files = { "/": ["index.html", "text/html; charset=utf-8"], "/mic.js": ["mic.js", "text/javascript"], "/voice.js": ["voice.js", "text/javascript"], "/ear.js": ["ear.js", "text/javascript"], "/silero/vad.safetensors": ["silero/vad.safetensors", "application/octet-stream", "max-age=86400"] };
 files["/icon/herdr"] = ["herdr/logo.svg", "image/svg+xml", "max-age=86400"];
 /** Rex の印は、この機械に入っているアプリから取り出す（配布できないので、写しは持たない）。Mac 以外や、見つからないときは null */
 let rexIcon;
