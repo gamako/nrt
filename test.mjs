@@ -122,4 +122,5 @@ test("読み上げの知らせは、たくさん溜まっても、終わって�
   for (let i = 1; i <= 700; i++) s.scheduled(i, i, 1);
   s.ended(1); assert.match(got.at(-1), /speech\.ended\ndata: \{"id":1,"play":1\}/);
   for (let i = 2; i <= 700; i++) s.ended(i); s.scheduled(701, 1, 1); assert.ok(s.plays.size <= 501);
+  const n = got.length; s.ready(1, 1, Buffer.from("x")); s.scheduled(1, 1, 1); assert.equal(got.length, n); // 忘れた後に遅れて届いても、もう一度は始めない
 });

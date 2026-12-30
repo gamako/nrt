@@ -259,7 +259,7 @@ const sounding = new Set(); // 知らせ始めて、まだ終わっていない�
 /** 順番が入れ替わらないように、1 つずつ送る。終わりの知らせが抜けないように、届かなければ 3 回まで送り直す */
 function tellSpeech(m) {
   const body = JSON.stringify({ ...m, turn });
-  telling = telling.then(async () => { for (let i = 0; i < 3; i++) try { return void await fetch("/api/speech", { method: "POST", headers: { "x-nrt": "1" }, body }); } catch { await new Promise((ok) => setTimeout(ok, 300)); } });
+  telling = telling.then(async () => { for (let i = 0; i < 3; i++) try { const r = await fetch("/api/speech", { method: "POST", headers: { "x-nrt": "1" }, body }); if (r.status < 500) return; throw r; } catch { await new Promise((ok) => setTimeout(ok, 300)); } });
 }
 /** 再生に番号を付ける。同じ文の読み直しも別の番号。画面を開き直しても重ならない */
 function opening() { if (!listeners) return 0; playNo = Math.max(playNo + 1, Date.now()); sounding.add(playNo); return playNo; }

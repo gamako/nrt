@@ -5,24 +5,25 @@ const KEEP = 40; // 置いておく音の数
 const isNumber = (n) => Number.isSafeInteger(n) && n > 0;
 
 export class Speech {
-  listeners = new Set(); plays = new Map(); sounds = new Map();
+  listeners = new Set(); plays = new Map(); sounds = new Map(); forgotten = 0;
   /** changed: 聞いている相手が、いるようになった・いなくなったときに呼ぶ */
   constructor(changed) { this.changed = changed; setInterval(() => { for (const l of this.listeners) l.write(": alive\n\n"); }, 15000).unref(); }
   get on() { return this.listeners.size > 0; }
   listen(res) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" }); res.write('event: hello\ndata: {"v":1}\n\n');
     this.listeners.add(res); if (this.listeners.size === 1) this.changed();
-    res.on("close", () => { this.listeners.delete(res); if (!this.on) { this.sounds.clear(); this.changed(); } });
+    res.on("close", () => { this.listeners.delete(res); if (!this.on) { this.sounds.clear(); this.plays.clear(); this.changed(); } });
   }
   /** 1 回の再生。知らせる先は、始まったときに聞いていた相手だけ（途中からの相手には、次の再生から） */
   play(play, id) {
     let p = this.plays.get(play);
-    if (!p && this.on) { this.plays.set(play, p = { id, to: [...this.listeners], told: false, over: false }); this.tidy(); }
+    if (!p && this.on && play > this.forgotten) { this.plays.set(play, p = { id, to: [...this.listeners], told: false, over: false, did: new Set() }); this.tidy(); }
     return p?.over ? null : p;
   }
-  /** 終わったものだけ、古い順に忘れる。鳴り終わっていないものは残す */
-  tidy() { if (this.plays.size > 500) for (const [n, p] of this.plays) if (p.over) { this.plays.delete(n); if (this.plays.size <= 500) break; } }
-  send(p, name, data) { p.told = true; for (const l of p.to) if (this.listeners.has(l)) l.write(`event: speech.${name}\ndata: ${JSON.stringify(data)}\n\n`); }
+  /** 終わったものだけ、古い順に忘れる（番号は増えるだけなので、そこまでの知らない番号は、もう終わったもの）。鳴り終わっていないものは残す */
+  tidy() { if (this.plays.size > 500) for (const [n, p] of this.plays) if (p.over) { this.plays.delete(n); this.forgotten = Math.max(this.forgotten, n); if (this.plays.size <= 500) break; } }
+  /** 送り直しで同じ知らせが 2 度来ても、1 度だけ送る */
+  send(p, name, data) { if (p.did.has(name)) return; p.did.add(name); p.told = true; for (const l of p.to) if (this.listeners.has(l)) l.write(`event: speech.${name}\ndata: ${JSON.stringify(data)}\n\n`); }
   /** 音が取れるようになった。もう終わった再生の分は捨てる */
   ready(play, id, sound) {
     if (!isNumber(play) || !isNumber(id) || !sound) return;

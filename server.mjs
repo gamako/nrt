@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { chmodSync, readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
+import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,7 +100,7 @@ async function voiceOf(text) {
 // ---- 端末（最後につないだ 1 台だけ）
 let device = null;
 let turn = 0; // 画面がつながるたびに変わる番号。前の画面から遅れて届いた、読み上げの知らせを捨てるため
-const speech = new Speech(() => tellListeners()), tellListeners = () => tell({ type: "listeners", on: speech.on, turn }); // 読み上げの出来事を聞いている、ほかのアプリ
+const speech = new Speech(() => { if (!speech.on) turn++; tellListeners(); }), tellListeners = () => tell({ type: "listeners", on: speech.on, turn }); // 読み上げの出来事を聞いている、ほかのアプリ
 const tell = (m) => device?.write(`data: ${JSON.stringify(m)}\n\n`);
 setInterval(() => device?.write(": alive\n\n"), 15000);
 const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `${what}（${e.message}）` }); };
@@ -356,10 +356,10 @@ async function now(s) {
   tellTo(s, { type: "now" });
 }
 const flat = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").trim();
-/** この画面から入力した言葉だけか。待っていたものが、行を分けてまとめて届くこともある。端末で打ったものが混じれば、全体を出す */
-function fromHere(s, prompt) {
-  const lines = unwrap(prompt).split("\n").map(flat).filter(Boolean), here = lines.filter((x) => { const i = s.sent.indexOf(x); if (i >= 0) s.sent.splice(i, 1); return i >= 0; });
-  return lines.length > 0 && here.length === lines.length;
+/** 届いた言葉から、この画面で入力した行（もう出してある）を除いたもの。待っていたものが、行を分けてまとめて届くこともある */
+function elsewhereTyped(s, prompt) {
+  const lines = unwrap(prompt).split("\n"), rest = lines.filter((x) => { const i = s.sent.indexOf(flat(x)); if (i >= 0) s.sent.splice(i, 1); return i < 0; });
+  return rest.length === lines.length ? prompt : rest.join("\n").trim();
 }
 /** 端末に入力する。確認画面が閉じるまで少し待つ。閉じなければ false */
 async function enter(s, text, still = () => true) {
@@ -507,7 +507,7 @@ async function hook(h, client, onClose) {
   if (h.hook_event_name === "UserPromptSubmit" || h.hook_event_name === "Stop" || (h.hook_event_name === "MessageDisplay" && h.final)) { s.said++; if (!device) s.missed = true; }
   if (h.session_id && h.session_id !== s.session) { if (s.session) forget(s); s.session = h.session_id; if (s === current) { tellSpend(); tell({ type: "session" }); } }
   // 端末やほかの画面で入力した言葉も出す。この画面から渡したものは、渡したときに出してある
-  if (h.hook_event_name === "UserPromptSubmit" && !fromHere(s, h.prompt ?? "")) for (const x of history(JSON.stringify({ type: "user", message: { content: h.prompt ?? "" } }))) tellTo(s, { type: "other", text: x.note ?? (x.me || "（添付）"), note: !!x.note, pasted: x.pasted });
+  if (h.hook_event_name === "UserPromptSubmit") for (const x of history(JSON.stringify({ type: "user", message: { content: elsewhereTyped(s, h.prompt ?? "") } }))) tellTo(s, { type: "other", text: x.note ?? (x.me || "（添付）"), note: !!x.note, pasted: x.pasted });
   if (s.plain && ["SessionStart", "UserPromptSubmit"].includes(h.hook_event_name)) {
     if (h.hook_event_name === "UserPromptSubmit") tellList();
     return brief(s, h);
@@ -804,7 +804,7 @@ function ready() {
   log(`http://localhost:${port}/`);
   // プラグインのフックに、送り先と合言葉を知らせる（curl の設定ファイルの形）
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });
-  writeFileSync(speechFile, `x-nrt: ${speechKey}\n`, { mode: 0o600 }); chmodSync(speechFile, 0o600);
+  rmSync(speechFile, { force: true }); writeFileSync(speechFile, `x-nrt: ${speechKey}\n`, { mode: 0o600 }); // 作り直して、前の権限を引き継がない
   own();
   (async () => { for (;;) { await sleep(1000); await watchOwner().catch((e) => log("owner", e.message)); } })();
   let last = "", born; try { [last, born] = readFileSync(currentFile, "utf8").split("\n"); } catch { /* まだ選んでいない */ }
