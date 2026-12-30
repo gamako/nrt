@@ -3,11 +3,11 @@ import { execFile } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
+import { chmodSync, readFileSync, appendFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { history, PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, unspoken, voiceTag } from "./text.mjs";
+import { history, PASTE, Reader, answer, ending, imageType, isCancel, isNow, isStop, operation, read, readings, safeName, shown, summary, typed, unspoken, voiceTag, unwrap } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
@@ -99,7 +99,8 @@ async function voiceOf(text) {
 
 // ---- 端末（最後につないだ 1 台だけ）
 let device = null;
-const speech = new Speech(() => tell({ type: "listeners", on: speech.on })); // 読み上げの出来事を聞いている、ほかのアプリ
+let turn = 0; // 画面がつながるたびに変わる番号。前の画面から遅れて届いた、読み上げの知らせを捨てるため
+const speech = new Speech(() => tellListeners()), tellListeners = () => tell({ type: "listeners", on: speech.on, turn }); // 読み上げの出来事を聞いている、ほかのアプリ
 const tell = (m) => device?.write(`data: ${JSON.stringify(m)}\n\n`);
 setInterval(() => device?.write(": alive\n\n"), 15000);
 const fail = (what, e) => { log(what, e.message); tell({ type: "error", text: `${what}（${e.message}）` }); };
@@ -355,8 +356,11 @@ async function now(s) {
   tellTo(s, { type: "now" });
 }
 const flat = (s) => s.replace(/[\p{Cc}\s]+/gu, " ").trim();
-/** この画面から入力した言葉か。待っていたものが、まとめて 1 つで届くこともある */
-function fromHere(s, prompt) { const t = flat(prompt), n = s.sent.length; s.sent = s.sent.filter((x) => !t.includes(x)); return s.sent.length < n; }
+/** この画面から入力した言葉だけか。待っていたものが、行を分けてまとめて届くこともある。端末で打ったものが混じれば、全体を出す */
+function fromHere(s, prompt) {
+  const lines = unwrap(prompt).split("\n").map(flat).filter(Boolean), here = lines.filter((x) => { const i = s.sent.indexOf(x); if (i >= 0) s.sent.splice(i, 1); return i >= 0; });
+  return lines.length > 0 && here.length === lines.length;
+}
 /** 端末に入力する。確認画面が閉じるまで少し待つ。閉じなければ false */
 async function enter(s, text, still = () => true) {
   for (let i = 0; ; i++) {
@@ -669,14 +673,14 @@ async function serve(req, res) {
       }
       if (url.pathname === "/api/live") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-        if (device) { tell({ type: "taken" }); release(current); device.end(); speech.cut(); }
+        if (device) { tell({ type: "taken" }); release(current); device.end(); speech.cut(); turn++; }
         uttering.clear();
         device = res; watching = true; speaking = 0; queue = []; log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
         settle({ type: "ready", version, key: !!apiKey(), client: current?.client ?? null }, current?.missed || !settled);
-        tell({ type: "listeners", on: speech.on });
+        turn = Math.max(turn + 1, Date.now()); tellListeners();
         if (current) current.missed = false;
-        res.on("close", () => { if (device === res) { release(current); speech.cut(); device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
+        res.on("close", () => { if (device === res) { release(current); speech.cut(); turn++; device = null; queue = []; speaking = 0; forgetWords(); log("device off"); } });
         return;
       }
       return end(404);
@@ -761,6 +765,7 @@ async function serve(req, res) {
     if (url.pathname === "/api/partial") { const pcm = await body(req, 2e6); peek(url.searchParams.get("u"), pcm.subarray(0, pcm.length & ~1)); return end(204); }
     if (url.pathname === "/api/speech") { // 画面から。再生の予約・終わり・中断
       const m = JSON.parse(await body(req, 1e5));
+      if (m.turn !== turn) return end(204);
       if (m.t === "made") speech.ready(m.play, m.id, audios.get(m.id)); // サーバーで作った声
       if (m.t === "scheduled") speech.scheduled(m.play, m.id, m.at);
       if (m.t === "ended") speech.ended(m.play);
@@ -769,6 +774,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/speech-sound") { // 画面の中で作った声（WAV）
       const wav = await body(req, 20e6); if (wav.subarray(0, 4).toString("latin1") !== "RIFF") return end(415);
+      if (Number(url.searchParams.get("turn")) !== turn) return end(204);
       speech.ready(Number(url.searchParams.get("play")), Number(url.searchParams.get("id")), wav); return end(204);
     }
     if (url.pathname === "/api/cancel") { cancel(); return end(204); }
@@ -798,7 +804,7 @@ function ready() {
   log(`http://localhost:${port}/`);
   // プラグインのフックに、送り先と合言葉を知らせる（curl の設定ファイルの形）
   mkdirSync(plainDir, { recursive: true, mode: 0o700 });
-  writeFileSync(speechFile, `x-nrt: ${speechKey}\n`, { mode: 0o600 });
+  writeFileSync(speechFile, `x-nrt: ${speechKey}\n`, { mode: 0o600 }); chmodSync(speechFile, 0o600);
   own();
   (async () => { for (;;) { await sleep(1000); await watchOwner().catch((e) => log("owner", e.message)); } })();
   let last = "", born; try { [last, born] = readFileSync(currentFile, "utf8").split("\n"); } catch { /* まだ選んでいない */ }

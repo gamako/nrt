@@ -131,6 +131,9 @@ export function summary(rows, { session, boot, now }) {
     last24h: sum(rows.filter((r) => r.time > now - 86400e3)), total: sum(rows), days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)),
   };
 }
+const PASTED = /<pasted_content\b[^>]*>\n?([^]*?)\n?<\/pasted_content\b[^>]*>/;
+/** 貼り付けの囲みを外す */
+export const unwrap = (s) => s.split(PASTED).join("\n");
 /** Claude Code の会話の記録（JSONL）を、画面に出す順の発言に直す。形が変わって読めない行は飛ばす。
     話した側は { me, files }（端末に貼り付けたものは pasted も）、Claude は { ai }（Reader が分けた形） */
 export function history(jsonl, max = 120) {
@@ -145,15 +148,15 @@ export function history(jsonl, max = 120) {
     if (r.type === "assistant") { out.push({ ai: new Reader().push(text, true, quiet || !spokenAny.test(text)).map((x) => (typeof x === "string" ? shown(x) : x)) }); continue; }
     if (/^(<(?!pasted_content\b)|\[SYSTEM|\[Request interrupted)/.test(text)) continue; // コマンドや仕組みからの知らせ
     if (text.startsWith("[画面]")) { out.push({ note: "（保留の操作を許可）" }); continue; }
-    // 端末に貼り付けたものは、打った言葉と分ける
-    if (text.includes("<pasted_content")) {
-      text.split(/<pasted_content\b[^>]*>\n?([^]*?)\n?<\/pasted_content\b[^>]*>/).forEach((x, i) => { if (x.trim()) out.push({ me: x.trim(), files: [], ...(i % 2 && { pasted: true }) }); });
-      continue;
+    // 端末に貼り付けたものは、打った言葉と分ける。画面から渡した長い言葉も貼り付けの形で届くことがあるので、声の目印があれば普段どおり扱う
+    for (const [i, part] of text.split(PASTED).entries()) {
+      const text = part.trim(); if (!text) continue;
+      const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
+      if (i % 2 && !tag) { out.push({ me: text, files: [], pasted: true }); continue; }
+      if (tag) quiet = tag.includes("・読み上げなし");
+      const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章|ファイル) ([^\]]+)\]/g, (all, path) => (tag || /\/\d{13,}[.-][^/]*$/.test(path) ? (files.push(path), "") : all));
+      out.push({ me, files });
     }
-    const tag = /^\[声 [^\]]*\]\s*/.exec(text)?.[0];
-    if (tag) quiet = tag.includes("・読み上げなし");
-    const files = [], me = text.slice(tag?.length ?? 0).replace(/\s*\[(?:画像|文章|ファイル) ([^\]]+)\]/g, (all, path) => (tag || /\/\d{13,}[.-][^/]*$/.test(path) ? (files.push(path), "") : all));
-    out.push({ me, files });
   }
   return out.slice(-max);
 }

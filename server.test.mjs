@@ -74,7 +74,7 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   const speechKey = readFileSync(dir + "/speech-header", "utf8").trim().slice(7), ear = (path, k = speechKey) => new Promise((ok, no) => http.get({ socketPath: dir + "/server.sock", path, headers: { host: "localhost", "x-nrt": k } }, ok).on("error", no));
   const code = async (path, k) => { const r = await ear(path, k); r.destroy(); return r.statusCode; }, listen = async () => { const r = await ear("/api/speech-events"), l = { all: "", stop: () => r.destroy() }; r.on("error", () => {}).setEncoding("utf8").on("data", (c) => { l.all += c; }); await until("hello", () => l.all === 'event: hello\ndata: {"v":1}\n\n'); l.all = ""; return l; };
   assert.equal(await code("/api/speech-events", key), 401); assert.equal(await code("/api/audio?play=1", key), 401); assert.equal(await code("/api/list"), 401); assert.equal(await code("/api/ping"), 401);
-  const tellIt = (m) => post("/api/speech", JSON.stringify(m)), sound = (p, id) => post(`/api/speech-sound?play=${p}&id=${id}`, Buffer.from("RIFF" + p)), happened = (l) => l.all.trim().split("\n\n").filter(Boolean).map((x) => { const [, n, d] = /^event: speech\.(\w+)\ndata: (.*)$/.exec(x); return [n, JSON.parse(d)]; });
+  const tellIt = (m) => post("/api/speech", JSON.stringify({ turn: last("listeners")?.turn, ...m })), sound = (p, id, turn = last("listeners")?.turn) => post(`/api/speech-sound?play=${p}&id=${id}&turn=${turn}`, Buffer.from("RIFF" + p)), happened = (l) => l.all.trim().split("\n\n").filter(Boolean).map((x) => { const [, n, d] = /^event: speech\.(\w+)\ndata: (.*)$/.exec(x); return [n, JSON.parse(d)]; });
   await sound(1, 5); const one = await listen(); await until("いる知らせ", () => last("listeners")?.on);
   await sound(11, 5); await tellIt({ t: "scheduled", play: 11, id: 5, at: 1000.5 }); await tellIt({ t: "ended", play: 11 }); await tellIt({ t: "cut", plays: [11], at: 1 });
   await tellIt({ t: "scheduled", play: 12, id: 5, at: 2000 }); await sound(12, 5); const late = await listen(); await sound(13, 6); await tellIt({ t: "cut", plays: [12, 13, 14], at: 3000 }); await sound(14, 7); await tellIt({ t: "scheduled", play: 12, id: 5, at: 1 });
@@ -84,14 +84,17 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   assert.equal(await code("/api/audio?play=13"), 200); assert.equal(await code("/api/audio?play=14"), 404); assert.equal((await post("/api/speech-sound?play=15&id=1", "x")).status, 415);
   for (const m of [{ t: "cut", plays: 3 }, { t: "scheduled", play: "x", id: 1, at: 1 }, { t: "made", play: 16, id: 1 }, {}]) assert.equal((await tellIt(m)).status, 204);
   // 画面が閉じたら、終わっていないものを代わりに止める
-  one.all = ""; await sound(17, 8); await tellIt({ t: "scheduled", play: 17, id: 8, at: 1 }); disconnect(); await until("代わりの中断", () => happened(one).at(-1)?.[0] === "cut"); assert.deepEqual(happened(one).at(-1)[1].plays, [17]);
-  await connect(); await until("つなぎ直した画面にも伝わる", () => last("listeners")?.on); one.stop(); late.stop(); await until("いなくなった知らせ", () => last("listeners").on === false); assert.equal(await code("/api/audio?play=17"), 404);
+  const oldTurn = last("listeners").turn; one.all = ""; await sound(17, 8); await tellIt({ t: "scheduled", play: 17, id: 8, at: 1 }); disconnect(); await until("代わりの中断", () => happened(one).at(-1)?.[0] === "cut"); assert.deepEqual(happened(one).at(-1)[1].plays, [17]);
+  await connect(); await until("つなぎ直した画面にも伝わる", () => last("listeners")?.on && last("listeners").turn !== oldTurn);
+  await sound(18, 9, oldTurn); await tellIt({ t: "scheduled", play: 18, id: 9, at: 1, turn: oldTurn }); await sound(19, 9); await until("新しい画面の分", () => happened(one).at(-1)[1].play === 19); assert.ok(!one.all.includes('"play":18')); // 前の画面から遅れて届いたものは捨てる
+  one.stop(); late.stop(); await until("いなくなった知らせ", () => last("listeners").on === false); assert.equal(await code("/api/audio?play=17"), 404);
 
   // 端末で入力した言葉も出す。画面から渡した言葉は、二重に出さない。仕組みの知らせは出さない
   const typedIn = (prompt) => hook("aa", { hook_event_name: "UserPromptSubmit", prompt }), others = count("other");
   await post("/api/type?client=aa", "画面で打った\n言葉"); await typedIn("画面で打った 言葉"); await typedIn("<task-notification>x</task-notification>");
   await typedIn('\n\n<pasted_content id="a1">\n貼り付けた\n<b>文</b>\n</pasted_content id="a1">'); await until("端末の言葉", () => last("other")?.text === "貼り付けた\n<b>文</b>"); assert.equal(last("other").pasted, true);
   await typedIn("画面で打った 言葉"); await until("同じ言葉を端末で", () => last("other").text === "画面で打った 言葉"); assert.equal(count("other"), others + 2);
+  await post("/api/type?client=aa", "確認して"); await typedIn("ログも確認して"); await until("似た言葉を端末で", () => last("other").text === "ログも確認して"); await typedIn("確認して"); await sleep(50); assert.equal(count("other"), others + 3);
 
   // 印の無い返事は、画面にだけ出し、終わりに知らせだけを読む。待っているだけのときは黙っている
   const quietly = count("say"); await hook("aa", { hook_event_name: "MessageDisplay", message_id: "e1", index: 0, delta: "I fixed it.\n", final: true }); await until("画面に出る", () => last("show")?.text === "I fixed it.");

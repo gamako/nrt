@@ -98,6 +98,8 @@ test("会話の記録を、画面に出す発言に直す", () => {
   assert.equal(history(j, 2).length, 2);
   const one = (content) => history(JSON.stringify({ type: "user", message: { content } })), wrap = (x) => `<pasted_content id="1a">\n${x}\n</pasted_content id="1a">`;
   assert.deepEqual(one("これを見て\n" + wrap("<b>一</b>\n二") + "\nどう？"), [{ me: "これを見て", files: [] }, { me: "<b>一</b>\n二", files: [], pasted: true }, { me: "どう？", files: [] }]);
+  assert.deepEqual(one("[声 1〜2] 見て [画像 /p/1700000000000-a.png]\n" + wrap("x")), [{ me: "見て", files: ["/p/1700000000000-a.png"] }, { me: "x", files: [], pasted: true }]);
+  assert.deepEqual(one(wrap("[声 1〜2] 長い話")), [{ me: "長い話", files: [] }]);
   assert.deepEqual(one("\n\n" + wrap("x")), [{ me: "x", files: [], pasted: true }]);
 });
 test("送り先は一番内側の道具。環境変数だけでは決めない", () => {
@@ -112,4 +114,12 @@ test("送り先は一番内側の道具。環境変数だけでは決めない",
 test("使うプログラムが、すべて配布物に入っている", () => {
   const read = (f) => readFileSync(new URL(f, import.meta.url), "utf8"), { files } = JSON.parse(read("package.json"));
   for (const f of files.filter((x) => x.endsWith(".mjs"))) for (const [, x] of read(f).matchAll(/from "\.\/([^"]+)"/g)) assert.ok(files.includes(x), `${f} が使う ${x}`);
+});
+
+test("読み上げの知らせは、たくさん溜まっても、終わっていない再生を忘れない", async () => {
+  const { Speech } = await import("./speech.mjs"), s = new Speech(() => {}), got = [];
+  s.listen({ writeHead() {}, write: (x) => got.push(x), on() {} });
+  for (let i = 1; i <= 700; i++) s.scheduled(i, i, 1);
+  s.ended(1); assert.match(got.at(-1), /speech\.ended\ndata: \{"id":1,"play":1\}/);
+  for (let i = 2; i <= 700; i++) s.ended(i); s.scheduled(701, 1, 1); assert.ok(s.plays.size <= 501);
 });

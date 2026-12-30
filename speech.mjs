@@ -17,9 +17,11 @@ export class Speech {
   /** 1 回の再生。知らせる先は、始まったときに聞いていた相手だけ（途中からの相手には、次の再生から） */
   play(play, id) {
     let p = this.plays.get(play);
-    if (!p && this.on) { this.plays.set(play, p = { id, to: [...this.listeners], told: false, over: false }); if (this.plays.size > 500) this.plays.delete(this.plays.keys().next().value); }
+    if (!p && this.on) { this.plays.set(play, p = { id, to: [...this.listeners], told: false, over: false }); this.tidy(); }
     return p?.over ? null : p;
   }
+  /** 終わったものだけ、古い順に忘れる。鳴り終わっていないものは残す */
+  tidy() { if (this.plays.size > 500) for (const [n, p] of this.plays) if (p.over) { this.plays.delete(n); if (this.plays.size <= 500) break; } }
   send(p, name, data) { p.told = true; for (const l of p.to) if (this.listeners.has(l)) l.write(`event: speech.${name}\ndata: ${JSON.stringify(data)}\n\n`); }
   /** 音が取れるようになった。もう終わった再生の分は捨てる */
   ready(play, id, sound) {
@@ -35,7 +37,7 @@ export class Speech {
     if (!Array.isArray(plays) || !Number.isFinite(at)) return;
     const gone = new Map(); // 相手ごとに 1 つにまとめる
     for (const n of new Set(plays)) {
-      const p = this.plays.get(n); if (!p) { if (isNumber(n) && this.on) this.plays.set(n, { over: true }); continue; } // 音が後から届いても、知らせない
+      const p = this.plays.get(n); if (!p) { if (isNumber(n) && this.on) { this.plays.set(n, { over: true }); this.tidy(); } continue; } // 音が後から届いても、知らせない
       if (p.over) continue; p.over = true;
       if (p.told) for (const l of p.to) if (this.listeners.has(l)) gone.set(l, [...(gone.get(l) ?? []), n]);
     }

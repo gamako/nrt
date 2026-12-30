@@ -254,12 +254,16 @@ function hush() {
   playing(); hideStop();
 }
 /** 読み上げの出来事を、聞いているほかのアプリ（口を動かすマスコットなど）に知らせる。いなければ何もしない */
-let listeners = false, playNo = 0, telling = Promise.resolve();
+let listeners = false, turn = 0, playNo = 0, telling = Promise.resolve();
 const sounding = new Set(); // 知らせ始めて、まだ終わっていない再生の番号
-const tellSpeech = (m) => { telling = telling.then(() => fetch("/api/speech", { method: "POST", headers: { "x-nrt": "1" }, body: JSON.stringify(m) })).catch(() => {}); }; // 順番が入れ替わらないように、1 つずつ送る
+/** 順番が入れ替わらないように、1 つずつ送る。終わりの知らせが抜けないように、届かなければ 3 回まで送り直す */
+function tellSpeech(m) {
+  const body = JSON.stringify({ ...m, turn });
+  telling = telling.then(async () => { for (let i = 0; i < 3; i++) try { return void await fetch("/api/speech", { method: "POST", headers: { "x-nrt": "1" }, body }); } catch { await new Promise((ok) => setTimeout(ok, 300)); } });
+}
 /** 再生に番号を付ける。同じ文の読み直しも別の番号。画面を開き直しても重ならない */
 function opening() { if (!listeners) return 0; playNo = Math.max(playNo + 1, Date.now()); sounding.add(playNo); return playNo; }
-function tellCut(plays) { plays = plays.filter((p) => sounding.delete(p)); if (plays.length) tellSpeech({ t: "cut", plays, at: Date.now() }); }
+function tellCut(plays) { plays = plays.filter((p) => sounding.delete(p)); if (plays.length) tellSpeech({ t: "cut", plays, at: Date.now() + (ctx?.outputLatency || 0) * 1000 }); }
 /** AudioContext の時刻を、スピーカーから出る時刻（エポックからのミリ秒）に直す */
 function heardAt(t) {
   const now = performance.now(), s = ctx.getOutputTimestamp?.(), fresh = s?.contextTime > 0 && Math.abs(now - s.performanceTime) < 200; // 止めていた後は、古い値が返ることがある
@@ -290,7 +294,7 @@ function play(id, span, own) {
   const no = opening(); // 知らせる再生の番号。聞いている相手がいなければ 0
   if (no && !own) tellSpeech({ t: "made", play: no, id });
   // 画面で作った声は、できたら上げる。再生は待たせない
-  bytes.then((got) => { if (no && own && sounding.has(no) && got.pcm.length) return fetch(`/api/speech-sound?play=${no}&id=${id}`, { method: "POST", headers: { "x-nrt": "1" }, body: wav(got.pcm, got.rate) }); }).catch(() => {});
+  bytes.then((got) => { if (no && own && sounding.has(no) && got.pcm.length) return fetch(`/api/speech-sound?play=${no}&id=${id}&turn=${turn}`, { method: "POST", headers: { "x-nrt": "1" }, body: wav(got.pcm, got.rate) }); }).catch(() => {});
   waiting.push(span); showStop();
   const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); showStop(); };
   chain = chain.then(async () => {
@@ -417,7 +421,7 @@ const got = {
   text: (m) => { const s = sentence(m.text); s.num = m.id; spans.set(m.id, s); },
   cut: (m) => cut(m.ids.map((id) => spans.get(id)).filter(Boolean)),
   hush: () => { unsure = false; cutoff = null; hush(); },
-  listeners: (m) => { listeners = m.on; if (!m.on) sounding.clear(); },
+  listeners: (m) => { if (!m.on || m.turn !== turn) sounding.clear(); listeners = m.on; turn = m.turn; },
   hushed: () => { hushing = false; },
   show: (m) => show(m.text, m.code, m.main),
   say: (m) => {
