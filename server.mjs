@@ -35,8 +35,8 @@ const spend = () => ({ ...summary(spent, { session: current?.session, boot, now:
 const tellSpend = () => { const { session, today } = spend(); tell({ type: "spend", session, today }); };
 /** 声の聞き取りの失敗を、原因が分かる言葉にする。声が聞き取りにくかったのとは違うので */
 function whyNotHeard(e) {
-  if (e.name === "TimeoutError") return "聞き取りのサービスから返事がありません。ネットワークや VPN を確かめてください";
-  if (e instanceof TypeError && e.message === "fetch failed") return "聞き取りのサービスにつながりません。ネットワークや VPN を確かめてください";
+  if (e.name === "TimeoutError") return "聞き取りのサービスから返事がありません。ネットワークを確かめてください";
+  if (e instanceof TypeError && e.message === "fetch failed") return "聞き取りのサービスにつながりません。ネットワークを確かめてください";
   if (/^transcription 5\d\d:/.test(e.message)) return "聞き取りのサービスが、一時的に使えません。少し待って、もう一度話してください";
 }
 async function gateway(kind, model, body, session, more) {
