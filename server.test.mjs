@@ -70,6 +70,10 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await more("読みを変えた声", "say", reads); assert.equal(last("text").text, "これは nrt と東雲さんの話です。"); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
   await post("/api/read", JSON.stringify([last("say").id])); await more("読み直し", "say", reads + 1); assert.equal(last("say").text, "これは のりと としののめさんの話です。");
 
+  // 聞き取りの失敗は、原因で言い分ける。次の声は普通に届く
+  for (const [n, re] of [[90, /返事がありません/], [91, /つながりません/], [92, /一時的に使えません/], [93, /聞き取れませんでした（transcription 401/]]) { const errors = count("error"); await say(n); await until("失敗の知らせ " + n, () => count("error") > errors); assert.match(last("error").text, re); }
+  const afterErrors = count("sent"); await say(1); await more("失敗の後の声", "sent", afterErrors);
+
   // 読み上げの出来事を、専用の合言葉を持つほかのアプリに知らせる。聞いている相手がいることは、画面にも伝わる
   const speechKey = readFileSync(dir + "/speech-header", "utf8").trim().slice(7), ear = (path, k = speechKey) => new Promise((ok, no) => http.get({ socketPath: dir + "/server.sock", path, headers: { host: "localhost", "x-nrt": k } }, ok).on("error", no));
   const code = async (path, k) => { const r = await ear(path, k); r.destroy(); return r.statusCode; }, listen = async () => { const r = await ear("/api/speech-events"), l = { all: "", stop: () => r.destroy() }; r.on("error", () => {}).setEncoding("utf8").on("data", (c) => { l.all += c; }); await until("hello", () => l.all === 'event: hello\ndata: {"v":1}\n\n'); l.all = ""; return l; };

@@ -18,6 +18,7 @@ const WORDS = ["", "一つ目です。", "二つ目です。", "えっと、", "
 const FAKE = `const real = fetch; globalThis.fetch = async (url, o) => {
   if (!String(url).startsWith("https://ai-gateway")) return real(url, o);
   const b = JSON.parse(o.body), json = (x) => new Response(JSON.stringify(x));
+  if (String(url).includes("transcription")) { const c = Buffer.from(b.audio, "base64")[44]; if (c === 90) throw new DOMException("timed out", "TimeoutError"); if (c === 91) throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); if (c === 92) return new Response("busy", { status: 503 }); if (c === 93) return new Response("bad key", { status: 401 }); } // 失敗のまね
   if (String(url).includes("transcription")) { const ids = [...Buffer.from(b.audio, "base64").subarray(44)].filter((x, i, a) => x !== a[i - 1]); return json({ text: ids.map((x) => ${JSON.stringify(WORDS)}[x]).join("") + (ids.length > 1 ? "（聞き直し）" : "") }); }
   const thinking = JSON.parse(b.stateParts[0].text).user_words_so_far.endsWith("、") ? 1 : 0;
   return json({ answers: { finished: { probability: 1 }, addressed: { probability: 1 }, thinking: { probability: thinking } } });

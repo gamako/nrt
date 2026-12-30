@@ -33,6 +33,12 @@ let spent = [];
 try { spent = readFileSync(spendFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* 初回 */ }
 const spend = () => ({ ...summary(spent, { session: current?.session, boot, now: Date.now() }), limit: dailyUsd });
 const tellSpend = () => { const { session, today } = spend(); tell({ type: "spend", session, today }); };
+/** 声の聞き取りの失敗を、原因が分かる言葉にする。声が聞き取りにくかったのとは違うので */
+function whyNotHeard(e) {
+  if (e.name === "TimeoutError") return "聞き取りのサービスから返事がありません。ネットワークや VPN を確かめてください";
+  if (e instanceof TypeError && e.message === "fetch failed") return "聞き取りのサービスにつながりません。ネットワークや VPN を確かめてください";
+  if (/^transcription 5\d\d:/.test(e.message)) return "聞き取りのサービスが、一時的に使えません。少し待って、もう一度話してください";
+}
 async function gateway(kind, model, body, session, more) {
   if (spent.reduce((n, s) => (s.time > Date.now() - 86400e3 ? n + s.usd : n), 0) >= dailyUsd) throw new Error("音声の 1 日の費用の上限に達しました");
   const r = await fetch(`https://ai-gateway.vercel.sh/v4/ai/${kind}-model`, {
@@ -415,7 +421,11 @@ async function flush() {
       const { pcm, s, ...when } = segments.shift();
       if (words && to !== s) await flush(); // 別の相手への言葉とは、つなげない
       hearing = true; const mine = cancels;
-      try { more = await hearMore(pcm, s); text = more.alone; } catch (e) { fail("聞き取れませんでした", e); continue; } finally { hearing = false; }
+      try { more = await hearMore(pcm, s); text = more.alone; } catch (e) {
+        const why = whyNotHeard(e);
+        if (why) { log("聞き取れませんでした", e.message, e.cause?.code ?? ""); tell({ type: "error", text: why }); } else fail("聞き取れませんでした", e);
+        continue;
+      } finally { hearing = false; }
       if (mine !== cancels) continue;
       if (!text) {
         // 通知音などの物音だった。話の途中でなければ、止めた文を読み直させる
