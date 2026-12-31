@@ -1,5 +1,5 @@
 // 別の機械の nrt に、この機械の claude を使わせる側の役目。中継（relay.mjs）と、客を受けるサーバー（server.mjs）が使う
-import { mkdirSync, readFileSync, statSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { PASTE } from "./text.mjs";
 

@@ -6,7 +6,7 @@ import http from "node:http";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 
-const web = fileURLToPath(new URL("web/", import.meta.url));
+const web = fileURLToPath(new URL("../web/", import.meta.url));
 const JS = "text/javascript";
 const BYTES = "application/octet-stream";
 const DAY = "max-age=86400";

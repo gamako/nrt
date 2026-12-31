@@ -3,10 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { Ear, weights } from "./web/ear.js";
-import { load } from "./web/kome/index.js";
+import { Ear, weights } from "../web/ear.js";
+import { load } from "../web/kome/index.js";
 
-const here = (f) => new URL("web/" + f, import.meta.url);
+const here = (f) => new URL("../web/" + f, import.meta.url);
 const w = weights(Uint8Array.from(readFileSync(here("silero/vad.safetensors"))).buffer);
 const kome = await load({ voice: new Uint8Array(readFileSync(here("kome/voice.lzma"))) });
 /** mic.js と ear.js をつなぐ。音はブラウザと同じ 48 kHz・128 個ずつで入れる */

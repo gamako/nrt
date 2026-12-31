@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Ordered } from "./sessions.mjs";
+import { Ordered } from "../src/sessions.mjs";
 import { natural, setup, sleep, until } from "./testkit.mjs";
 
 test("返事の切れ端を順に並べ直し、欠けた分は待ちすぎない", async () => {
@@ -21,7 +21,7 @@ test("返事の切れ端を順に並べ直し、欠けた分は待ちすぎな�
 });
 
 test("版の番号は、どこも同じ", () => {
-  const here = fileURLToPath(new URL(".", import.meta.url)),
+  const here = fileURLToPath(new URL("..", import.meta.url)),
     of = (f) => JSON.parse(readFileSync(here + f, "utf8")).version;
   const v = of("package.json");
   assert.match(v, /^\d+\.\d+\.\d+$/);
@@ -77,7 +77,7 @@ test("普段どおり起動した claude に、後からつなぐ", async (t) =>
     dir + "/line.txt",
     '\x1b[32m[Opus]\x1b[0m "a\\b" 5h:\t9%\n\x1b]8;;https://example.com\x07二行目\x1b]8;;\x07\n',
   );
-  const line = `cat ${dir}/line.txt | { ${fileURLToPath(new URL("nrt", import.meta.url))} line || cat; }`;
+  const line = `cat ${dir}/line.txt | { ${fileURLToPath(new URL("../nrt", import.meta.url))} line || cat; }`;
   assert.equal(await fire({}, "sh", line), readFileSync(dir + "/line.txt", "utf8"));
   await until("ステータスライン", () => last("line")?.text === '[Opus] "a\\b" 5h: 9%\n二行目');
 

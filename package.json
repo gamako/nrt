@@ -10,32 +10,13 @@
   },
   "files": [
     "nrt",
-    "server.mjs",
-    "sessions.mjs",
-    "remote.mjs",
-    "relay.mjs",
-    "far.mjs",
-    "speech.mjs",
-    "gateway.mjs",
-    "pastes.mjs",
-    "talk.mjs",
-    "listen.mjs",
-    "http.mjs",
-    "choice.mjs",
-    "wire.mjs",
-    "hear.mjs",
-    "hear.swift",
-    "text.mjs",
-    "terminals.mjs",
-    "wrap.mjs",
-    "line.sh",
-    "voice-prompt.md",
+    "src",
+    "web",
     "plugin",
-    ".claude-plugin",
-    "web"
+    ".claude-plugin"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test \"test/*.test.mjs\""
   },
   "engines": {
     "node": ">=22"

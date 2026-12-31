@@ -19,7 +19,7 @@ import { holder, lines, send } from "./wire.mjs";
 import { MacEar, canHear } from "./hear.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const { version } = JSON.parse(readFileSync(here + "package.json", "utf8"));
+const { version } = JSON.parse(readFileSync(here + "../package.json", "utf8"));
 const port = Number(process.env.NRT_PORT || 8790),
   stateDir = process.env.NRT_STATE || homedir() + "/.local/state/nrt";
 /** 外の API の鍵。無ければ ""（そのときは、聞き取りも判定も、この Mac の中だけでする） */

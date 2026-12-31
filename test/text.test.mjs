@@ -17,9 +17,8 @@ import {
   typed,
   unspoken,
   voiceTag,
-} from "./text.mjs";
-import { choose } from "./terminals.mjs";
-import { readFileSync } from "node:fs";
+} from "../src/text.mjs";
+import { choose } from "../src/terminals.mjs";
 test("文に切る。コード・表は画面にだけ出す（表はマークダウンのまま）", () => {
   const r = new Reader();
   assert.deepEqual(r.push("~ はい。**テスト**は全部通りました。\n```sh\nrm x\n", false), [
@@ -237,15 +236,8 @@ test("送り先は一番内側の道具。環境変数だけでは決めない",
   assert.equal(choose([], env), null); // どれの中でもなければ wrap を使う
 });
 
-test("使うプログラムが、すべて配布物に入っている", () => {
-  const read = (f) => readFileSync(new URL(f, import.meta.url), "utf8"),
-    { files } = JSON.parse(read("package.json"));
-  for (const f of files.filter((x) => x.endsWith(".mjs")))
-    for (const [, x] of read(f).matchAll(/from "\.\/([^"]+)"/g)) assert.ok(files.includes(x), `${f} が使う ${x}`);
-});
-
 test("読み上げの知らせは、たくさん溜まっても、終わっていない再生を忘れない", async () => {
-  const { Speech } = await import("./speech.mjs"),
+  const { Speech } = await import("../src/speech.mjs"),
     s = new Speech(() => {}),
     got = [];
   s.listen({ writeHead() {}, write: (x) => got.push(x), on() {} });
@@ -261,22 +253,8 @@ test("読み上げの知らせは、たくさん溜まっても、終わって�
   assert.equal(got.length, n); // 忘れた後に遅れて届いても、もう一度は始めない
 });
 
-test("配るファイルの一覧に、読み込むファイルがすべて入っている", async () => {
-  const { readFileSync } = await import("node:fs");
-  const { files } = JSON.parse(readFileSync("package.json", "utf8"));
-  const seen = new Set();
-  const visit = (f) => {
-    if (seen.has(f)) return;
-    seen.add(f);
-    assert.ok(files.includes(f), f + " が package.json の files に無い");
-    for (const [, next] of readFileSync(f, "utf8").matchAll(/from "\.\/([\w-]+\.mjs)"/g)) visit(next);
-  };
-  for (const f of ["server.mjs", "relay.mjs", "wrap.mjs"]) visit(f);
-  assert.ok(seen.size > 8);
-});
-
 test("VOICEVOX の声は 1 文ずつ作り、作っている間に捨てたら鳴らさない", async () => {
-  const { Talk } = await import("./talk.mjs");
+  const { Talk } = await import("../src/talk.mjs");
   const told = [];
   let made;
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -310,9 +288,13 @@ test("VOICEVOX の声は 1 文ずつ作り、作っている間に捨てたら�
 
 test("画面のファイルから読み込むものは、すべてサーバーが配る", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
-  const served = readFileSync("http.mjs", "utf8");
-  for (const f of readdirSync("web").filter((f) => /\.js$/.test(f) || f === "index.html")) {
-    const at = readFileSync("web/" + f, "utf8").matchAll(/(?:from "\.?|src="|href="|Worker\("|addModule\(")(\/[\w./-]+)"/g);
+  const served = readFileSync(new URL("../src/http.mjs", import.meta.url), "utf8");
+  for (const f of readdirSync(new URL("../web/", import.meta.url)).filter(
+    (f) => /\.js$/.test(f) || f === "index.html",
+  )) {
+    const at = readFileSync(new URL("../web/" + f, import.meta.url), "utf8").matchAll(
+      /(?:from "\.?|src="|href="|Worker\("|addModule\(")(\/[\w./-]+)"/g,
+    );
     for (const [, path] of at) assert.ok(served.includes(`"${path}": [`), `${f} が読む ${path} を配っていない`);
   }
 });

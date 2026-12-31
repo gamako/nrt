@@ -19,9 +19,9 @@ case ${1:-} in
     install)
         claude plugin marketplace add "$here"; claude plugin install nrt@nrt
         echo "入れました。すでに動いている claude では /reload-plugins と打ち、その後に何か 1 つ話しかけると、一覧に出ます"; exit ;;
-    remote) shift; exec node "$here/remote.mjs" "$@" ;;
-    line) exec sh "$here/line.sh" ;;
-    relay) exec node "$here/relay.mjs" "${2:-}" ;; # 別の機械の側で、手元の nrt が ssh から起動する
+    remote) shift; exec node "$here/src/remote.mjs" "$@" ;;
+    line) exec sh "$here/src/line.sh" ;;
+    relay) exec node "$here/src/relay.mjs" "${2:-}" ;; # 別の機械の側で、手元の nrt が ssh から起動する
     uninstall) claude plugin uninstall nrt@nrt; claude plugin marketplace remove nrt; exit ;;
 esac
 export NRT_KEY_FILE=${NRT_KEY_FILE:-$HOME/.config/nrt/vercel-key}
@@ -71,7 +71,7 @@ if [ "${1:-}" = status ]; then
     exit
 fi
 if [ ! -s "$NRT_KEY_FILE" ]; then
-    node --input-type=module -e 'const { canHear } = await import(process.argv[1]); process.exit(canHear() ? 0 : 1)' "$here/hear.mjs" || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
+    node --input-type=module -e 'const { canHear } = await import(process.argv[1]); process.exit(canHear() ? 0 : 1)' "$here/src/hear.mjs" || { echo "API キーがまだありません。nrt key で登録してください" >&2; exit 1; }
     echo "API キーが無いので、この Mac の中だけで聞き取ります（nrt key で登録すると、ほかの聞き取り方も選べます）"
 fi
 # 画面に貼った画像・文章の置き場所。Claude が確認なしで読めるように、読むことだけを許す（permissions）
@@ -79,14 +79,14 @@ export NRT_PASTES=${NRT_PASTES:-$HOME/.cache/nrt/pastes}
 (umask 077; mkdir -p "$NRT_PASTES")
 # サーバーは 1 つだけ動かし、どの claude からも使う。この端末を閉じても残るように、端末から切り離して起動する。
 # nrt が新しくなっていたら、動いている古いサーバーと入れ替える（つながっている claude は、登録ファイルから元に戻る）
-NRT_VERSION=$(cat "$here"/*.mjs "$here/hear.swift" "$here/voice-prompt.md" "$here/package.json" | cksum | tr ' ' '-'); export NRT_VERSION
+NRT_VERSION=$(cat "$here"/src/*.mjs "$here/src/hear.swift" "$here/src/voice-prompt.md" "$here/package.json" | cksum | tr ' ' '-'); export NRT_VERSION
 want="nrt $NRT_VERSION $NRT_PORT"
 up=$(ask ping)
 if [ -n "$up" ] && [ "$up" != "$want" ]; then stop; echo "動いていたサーバーを、新しい版に入れ替えました"; up=; fi
 if [ -z "$up" ]; then
     if used; then echo "ポート $NRT_PORT は、別のプログラムか、古い版の nrt が使っています（lsof -i :$NRT_PORT で分かります。NRT_PORT で変えられます）" >&2; exit 1; fi
     node -e 'const { openSync } = require("fs"), log = openSync(process.argv[2], "a", 0o600);
-        require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/server.mjs" "$NRT_STATE/nrt.log"
+        require("child_process").spawn(process.execPath, [process.argv[1]], { detached: true, cwd: "/", stdio: ["ignore", log, log] }).unref()' "$here/src/server.mjs" "$NRT_STATE/nrt.log"
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do up=$(ask ping); [ -z "$up" ] || break; sleep 0.2; done
     [ "$up" = "$want" ] || { echo "サーバーを起動できませんでした。記録: $NRT_STATE/nrt.log" >&2; exit 1; }
 fi
@@ -98,10 +98,10 @@ NRT_CLIENT=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n'); export NRT_CLIENT
 (umask 077; mkdir -p "$NRT_STATE/sessions")
 socket=$NRT_STATE/input-$NRT_CLIENT.sock
 # この後 exec するので、$$ が claude（か wrap.mjs）の番号になる。サーバーは、これで終わりを知る
-terminal=$(node "$here/terminals.mjs" "$NRT_STATE/sessions/$NRT_CLIENT.json" "$socket" $$)
-wrap=(); case $terminal in wrap\ *) wrap=(node "$here/wrap.mjs" "$socket");; esac
+terminal=$(node "$here/src/terminals.mjs" "$NRT_STATE/sessions/$NRT_CLIENT.json" "$socket" $$)
+wrap=(); case $terminal in wrap\ *) wrap=(node "$here/src/wrap.mjs" "$socket");; esac
 hook() { printf '[{"hooks":[{"type":"http","url":"http://127.0.0.1:%s/hook","headers":{"x-nrt":"$NRT_WEB_KEY","x-nrt-client":"$NRT_CLIENT"},"allowedEnvVars":["NRT_WEB_KEY","NRT_CLIENT"],"timeout":%s}]}]' "$NRT_PORT" "$1"; }
 # 始まった会話の記録の場所を知らせ（前の会話を画面に出すため）、返ってきた画面の URL を Claude Code の中に出す
 begin=$(printf '[{"hooks":[{"type":"command","command":"curl -q -sf -m 8 --noproxy \\"*\\" --unix-socket \\"$NRT_STATE/server.sock\\" -H @\\"$NRT_STATE/hook-header\\" -H \\"x-nrt-client: $NRT_CLIENT\\" --data-binary @- http://localhost/hook || true","timeout":10}]}]')
 settings=$(printf '{"permissions":{"allow":["Read(/%s/**)"]},"hooks":{"SessionStart":%s,"MessageDisplay":%s,"Stop":%s,"PermissionRequest":%s,"Notification":%s,"UserPromptSubmit":%s,"StopFailure":%s,"Interrupt":%s}}' "$NRT_PASTES" "$begin" "$(hook 5)" "$(hook 5)" "$(hook 90)" "$(hook 5)" "$(hook 5)" "$(hook 5)" "$(hook 5)")
-exec ${wrap[@]+"${wrap[@]}"} claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion
+exec ${wrap[@]+"${wrap[@]}"} claude --settings "$settings" --permission-mode auto --append-system-prompt "$(cat "$here/src/voice-prompt.md")" "$@" --disallowedTools AskUserQuestion

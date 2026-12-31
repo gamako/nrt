@@ -12,7 +12,7 @@ test("別の機械の claude と話し、切れたら端末に任せ、つなぎ
     await setup(t);
   const far = dir + "/r",
     plain = far + "/.local/state/nrt/plain",
-    nrt = fileURLToPath(new URL("nrt", import.meta.url));
+    nrt = fileURLToPath(new URL("../nrt", import.meta.url));
   mkdirSync(far + "/bin", { recursive: true });
   symlinkSync(nrt, far + "/bin/nrt");
   mkdirSync(dir + "/.config/nrt", { recursive: true });

@@ -145,19 +145,26 @@ curl -N --unix-socket ~/.local/state/nrt/server.sock -H @"$HOME/.local/state/nrt
 | `NRT_KEY_FILE`・`NRT_STATE`・`NRT_PASTES` | 上の置き場所 |
 
 ## しくみ
-- `nrt`: フック・auto モード・話し方の指示（`voice-prompt.md`）を付けて `claude` を起動する。Claude Code の設定ファイルは変えない
-- `plugin/`: 普段どおり起動した `claude` に入れるフック。出来事をサーバーに知らせ、サーバーがいなければ何もしない。声で話すときの説明書（`voice-prompt.md`）は、最初に声で話したときに、このフックの返事で渡す
-- `sessions.mjs`: つながっている Claude Code の一覧と、1 つずつの状態。登録ファイル（`nrt claude` が書く `sessions/` と、プラグインが書く `plain/`）から作る
-- `server.mjs`: 声 → 文字（`microsoft/mai-transcribe-2.5`）→ 言い終わりの判定（`typesafe-ai/jev-1.16.0`）→ `terminals.mjs` で入力。返事は `MessageDisplay` フックで受ける
-- `speech.mjs`: 読み上げの出来事を、ほかのアプリに配る
-- `hear.mjs`・`hear.swift`: 聞き取りを「この Mac で」にしたときに、Apple の SpeechTranscriber で文字にする
-- `terminals.mjs`: 自分のいるペインを見つけて、文字とキーを送る。道具ごとの違いはここだけにあり、足すときは `KINDS` に 1 つ足す
-- `wrap.mjs`: tmux などの外で起動したときに、端末と `claude` の間に入る
-- `text.mjs`: 文字の処理。`node --test` で確かめる（`server.test.mjs` と `plugin.test.mjs` は、偽物の端末と API でサーバー全体を動かす）
-- `remote.mjs`: 別の機械への SSH と、そこの `claude`。`relay.mjs`: 向こうで動く中継（`ssh` と一緒に始まり、一緒に終わる）。フックは、`~/.local/state/nrt/plain/server` に書いた 1 か所に届く。向こうでサーバーが動いていればサーバーが受け、中継はその客になる。いなければ中継が受ける。`far.mjs`: 中継とサーバーに共通の、向こう側の役目。`wire.mjs`: その間の形
-- `web/`: 画面。`mic.js` はマイクの音の取り出し、`ear.js` は声の始まりと終わりを見分ける別スレッド（`silero/` の重みを使い、物音では始めない）、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し、`herdr/` は Herdr のロゴの写し（Rex の印は、手元のアプリから読み出す）
+- `nrt`: フック・auto モード・話し方の指示（`src/voice-prompt.md`）を付けて `claude` を起動する。Claude Code の設定ファイルは変えない
+- `plugin/`: 普段どおり起動した `claude` に入れるフック。出来事をサーバーに知らせ、サーバーがいなければ何もしない。声で話すときの説明書（`src/voice-prompt.md`）は、最初に声で話したときに、このフックの返事で渡す
+- `src/`: サーバーと、`nrt` コマンドの中身
+  - `server.mjs`: 組み立てと、画面・フック・端末の間のやり取り。返事は `MessageDisplay` フックで受ける
+  - `http.mjs`: 受け口。誰が使ってよいかをここで決める
+  - `choice.mjs`: 話す相手。誰と話しているか、会話を見ているだけか、を決める
+  - `sessions.mjs`: つながっている Claude Code の一覧と、1 つずつの状態。登録ファイル（`nrt claude` が書く `sessions/` と、プラグインが書く `plain/`）から作る
+  - `listen.mjs`: 声 → 文字 → 言い終わりの判定 → 渡す
+  - `gateway.mjs`: 外の API での聞き取り（`microsoft/mai-transcribe-2.5`）と判定（`typesafe-ai/jev-1.16.0`）、使った金額
+  - `hear.mjs`・`hear.swift`: 聞き取りを「この Mac で」にしたときに、Apple の SpeechTranscriber で文字にする
+  - `talk.mjs`: 読み上げの列と VOICEVOX。`speech.mjs`: 読み上げの出来事を、ほかのアプリに配る
+  - `pastes.mjs`: 貼った画像・文章・ファイル
+  - `text.mjs`: 文字の処理
+  - `terminals.mjs`: 自分のいるペインを見つけて、文字とキーを送る。道具ごとの違いはここだけにあり、足すときは `KINDS` に 1 つ足す
+  - `wrap.mjs`: tmux などの外で起動したときに、端末と `claude` の間に入る
+  - `remote.mjs`: 別の機械への SSH と、そこの `claude`。`relay.mjs`: 向こうで動く中継（`ssh` と一緒に始まり、一緒に終わる）。フックは、`~/.local/state/nrt/plain/server` に書いた 1 か所に届く。向こうでサーバーが動いていればサーバーが受け、中継はその客になる。いなければ中継が受ける。`far.mjs`: 中継とサーバーに共通の、向こう側の役目。`wire.mjs`: その間の形
+- `web/`: 画面。`app.js` が組み立てで、いろいろな所で使う状態は `state.js` にまとめてある。`ear.js` は声の始まりと終わりを見分ける別スレッド（`silero/` の重みを使い、物音では始めない）、`voice.js` は声を作る別スレッド、`kome/` は kome-tts の写し、`herdr/` は Herdr のロゴの写し（Rex の印は、手元のアプリから読み出す）
+- `test/`: `npm test` で確かめる。`server.test.mjs` などは、偽物の端末と API でサーバー全体を動かす
 
-手元で直しながら使うときは、フォルダーの中で `npm link`。
+整形は Prettier 3（`.prettierrc.json`）。手元で直しながら使うときは、フォルダーの中で `npm link`。
 
 ## ライセンス
 MIT（`LICENSE`）。`web/kome/` は [kome-tts](https://github.com/satoru-net/kome-tts) の写しで、Apache-2.0（`web/kome/LICENSE`・`NOTICE`）。`web/silero/` は [Silero VAD](https://github.com/snakers4/silero-vad) の重みの写しで、MIT（`web/silero/LICENSE`）。`web/herdr/` は [Herdr](https://github.com/herdrdev/herdr) のロゴの写しで、Apache-2.0（`web/herdr/LICENSE`）。

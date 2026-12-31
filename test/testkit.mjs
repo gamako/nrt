@@ -79,7 +79,7 @@ process.stdin.on("data", (c) => { b = Buffer.concat([b, c]); while (b.length >= 
       [
         "--import",
         "data:text/javascript," + encodeURIComponent(FAKE),
-        fileURLToPath(new URL("server.mjs", import.meta.url)),
+        fileURLToPath(new URL("../src/server.mjs", import.meta.url)),
       ],
       {
         stdio: "inherit",
@@ -186,7 +186,7 @@ process.stdin.on("data", (c) => { b = Buffer.concat([b, c]); while (b.length >= 
   };
 }
 
-const HOOK = fileURLToPath(new URL("plugin/hook.sh", import.meta.url));
+const HOOK = fileURLToPath(new URL("../plugin/hook.sh", import.meta.url));
 /** 普段どおり起動した claude の偽物。「tmux」という名前の親の下で動き、頼まれたフックを本物と同じく子として実行する */
 export async function natural(t, dir, home, pane) {
   mkdirSync(home + "/w", { recursive: true });

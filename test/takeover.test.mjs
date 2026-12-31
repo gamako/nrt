@@ -11,7 +11,7 @@ import { natural, setup, sleep, until } from "./testkit.mjs";
 test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t) => {
   const near = await setup(t),
     far = await setup(t),
-    nrt = fileURLToPath(new URL("nrt", import.meta.url)),
+    nrt = fileURLToPath(new URL("../nrt", import.meta.url)),
     { dir } = near;
   symlinkSync(nrt, far.dir + "/bin/nrt");
   mkdirSync(dir + "/.config/nrt", { recursive: true });
@@ -261,7 +261,7 @@ test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t
 test("中継同士は、ボタンでまとめて譲り合う", async (t) => {
   const { dir } = await setup(t),
     relay = (...a) => {
-      const p = spawn(process.execPath, [fileURLToPath(new URL("relay.mjs", import.meta.url)), ...a], {
+      const p = spawn(process.execPath, [fileURLToPath(new URL("../src/relay.mjs", import.meta.url)), ...a], {
         env: { ...process.env, HOME: dir },
         stdio: ["pipe", "pipe", "inherit"],
       });
