@@ -21,6 +21,7 @@
     "talk.mjs",
     "listen.mjs",
     "http.mjs",
+    "choice.mjs",
     "wire.mjs",
     "hear.mjs",
     "hear.swift",
