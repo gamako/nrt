@@ -20,6 +20,7 @@
     "pastes.mjs",
     "talk.mjs",
     "listen.mjs",
+    "http.mjs",
     "wire.mjs",
     "hear.mjs",
     "hear.swift",
