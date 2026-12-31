@@ -1,6 +1,6 @@
 // つながっている Claude Code の一覧と、1 つずつの状態。登録ファイルから作るので、サーバーを起動し直しても元に戻る。
 // 登録ファイルは、nrt claude で起動したものは nrt が（番号.json）、普段どおり起動したものはプラグインのフックが（claude の PID）書く
-import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { history } from "./text.mjs";
 import { bornAt, bornAtSync, choose, open, parents } from "./terminals.mjs";
@@ -52,9 +52,31 @@ export class Session extends State {
   /** 前の会話。始まったばかりなら、記録はまだ無い */
   async past() {
     try {
-      return history(readFileSync(this.transcript, "utf8"));
+      const all = readFileSync(this.transcript);
+      this.#read = { file: this.transcript, to: all.lastIndexOf(10) + 1 };
+      return history(all.toString());
     } catch {
       return [];
+    }
+  }
+  #read = {}; // 会話の記録を、どこまで読んだか
+  /** 前に読んだ後に増えた、作業の途中のまとめ。初めてなら、今の終わりから */
+  thoughts() {
+    let fd;
+    try {
+      const size = statSync(this.transcript).size,
+        { file, to } = this.#read;
+      if (file !== this.transcript || size < to) this.#read = { file: this.transcript, to: size };
+      if (size <= this.#read.to) return [];
+      const more = Buffer.alloc(Math.min(size - this.#read.to, 4 << 20));
+      fd = openSync(this.transcript, "r");
+      const end = more.subarray(0, readSync(fd, more, 0, more.length, this.#read.to)).lastIndexOf(10) + 1;
+      this.#read.to += end || (more.length === 4 << 20 ? more.length : 0); // 長すぎる 1 行は飛ばす
+      return history(more.toString("utf8", 0, end)).flatMap((x) => x.think ?? []);
+    } catch {
+      return [];
+    } finally {
+      if (fd !== undefined) closeSync(fd);
     }
   }
 }

@@ -32,6 +32,7 @@ export function lay(items) {
   for (const x of items) {
     ui.reply = ui.shown = null;
     if (x.note) add("note", x.note);
+    else if (x.think) add("think", x.think);
     else if (x.ai)
       for (const y of x.ai) {
         if (typeof y === "string") sentence(y);

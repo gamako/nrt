@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setup, sleep, until } from "./testkit.mjs";
 
 test("声は話し始めたときに選んでいた相手に届き、選んでいない相手の返事は印だけになる", async (t) => {
@@ -482,6 +482,20 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await sleep(200);
   await connect();
   assert.equal(last("ready").items, undefined);
+
+  // 作業の途中のまとめは、会話の記録に増えた分だけを出す。書きかけの行は、書き終わってから
+  const think = (thinking) =>
+    JSON.stringify({
+      type: "assistant",
+      thinkingDisplay: "updates",
+      message: { content: [{ type: "thinking", thinking }] },
+    }) + "\n";
+  const [half, rest] = [think("二つ目").slice(0, 30), think("二つ目").slice(30)];
+  appendFileSync(dir + "/talk", think("一つ目") + half);
+  await until("途中のまとめ", () => last("think")?.text === "一つ目");
+  appendFileSync(dir + "/talk", rest);
+  await until("続きのまとめ", () => last("think")?.text === "二つ目");
+  assert.equal(got.filter((m) => m.type === "think").length, 2);
 
   disconnect();
   server.kill();

@@ -190,7 +190,12 @@ test("会話の記録を、画面に出す発言に直す", () => {
             "[声 07:00:00〜07:00:01・話し始めたとき、「…」から後の文はまだ画面に出ていなかった] これ見て [画像 /p/1.png]",
         },
       },
-      { type: "assistant", message: { content: [{ type: "thinking", thinking: "x" }] } },
+      { type: "assistant", message: { content: [{ type: "thinking", thinking: "x" }] } }, // 考えの中身は出さない
+      {
+        type: "assistant",
+        thinkingDisplay: "updates",
+        message: { content: [{ type: "thinking", thinking: "~ {x|えっくす} を見ます。\n" }] },
+      },
       { type: "user", message: { content: [{ type: "tool_result", content: "x" }] } },
       { type: "assistant", message: { content: [{ type: "text", text: "~ 見ました。直せそうです。\n> 補足" }] } },
       {
@@ -205,6 +210,7 @@ test("会話の記録を、画面に出す発言に直す", () => {
       .join("\n") + '\n{"type":"user",壊れた行';
   assert.deepEqual(history(j), [
     { me: "これ見て", files: ["/p/1.png"] },
+    { think: "x を見ます。" },
     { ai: ["見ました。直せそうです。", { show: "補足", code: false }] },
     { me: "続けて", files: [] },
     { ai: [{ show: "**はい**", code: false, main: true }] },

@@ -223,6 +223,7 @@ const PASTED = /<pasted_content\b[^>]*>\n?([^]*?)\n?<\/pasted_content\b[^>]*>/;
 /** 貼り付けの囲みを外す */
 export const unwrap = (s) => s.split(PASTED).join("\n");
 /** Claude Code の会話の記録（JSONL）を、画面に出す順の発言に直す。形が変わって読めない行は飛ばす。
+    作業の途中で Claude Code が端末に出す短いまとめは { think }（返事ではないので、フックでは届かない）。
     話した側は { me, files }（端末に貼り付けたものは pasted も）、Claude は { ai }（Reader が分けた形） */
 export function history(jsonl, max = 120) {
   const out = [];
@@ -252,6 +253,15 @@ export function history(jsonl, max = 120) {
               .join("\n")
           : ""
     ).trim();
+    if (r.type === "assistant" && r.thinkingDisplay === "updates" && Array.isArray(c))
+      for (const x of c)
+        if (x?.type === "thinking" && typeof x.thinking === "string" && x.thinking.trim())
+          out.push({
+            think: x.thinking
+              .trim()
+              .replace(/^~ /gm, "")
+              .replace(/\{([^{}|\n]+)\|[ぁ-ゖァ-ヺー・\s]+\}/g, "$1"),
+          });
     if (!text) continue;
     if (r.type === "assistant") {
       out.push({

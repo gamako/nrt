@@ -165,6 +165,7 @@ const got = {
     ui.hushing = false;
   },
   show: (m) => show(m.text, m.code, m.main),
+  think: (m) => add("think", m.text),
   say: (m) => {
     if (ui.quiet && !spans.has(m.id)) return; // 止める前に作っていた声
     const s = spans.get(m.id) ?? sentence(m.text);

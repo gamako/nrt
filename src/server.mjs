@@ -260,6 +260,11 @@ async function hookAll(h, client, onClose) {
   return got;
 }
 setInterval(rescan, 2000);
+// 作業の途中のまとめは、フックで届かないので、会話の記録から拾う。別の機械の相手の分は、会話を読み直したときに出る
+setInterval(() => {
+  const s = choice.current;
+  if (device && choice.settled) for (const text of s?.thoughts?.() ?? []) tell({ type: "think", text });
+}, 700);
 
 // ---- 読み上げ
 const talk = new Talk({
