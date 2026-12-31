@@ -522,6 +522,14 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   // 使わないことにした相手は、一覧から外れ、選べず、許可の確認も端末に任せる。起動し直しても続く
   const place = encodeURIComponent(item("aa").place);
   assert.equal((await post("/api/use?on=0&place=nowhere")).status, 404);
+  await pick("aa");
+  // 別の相手を外しても、いま話している相手への言葉は消えない
+  const spokenTo = count("sent"),
+    other = encodeURIComponent(item("bb").place);
+  await say(1);
+  await post("/api/use?on=0&place=" + other);
+  await more("話している相手に届く", "sent", spokenTo);
+  assert.equal((await post("/api/use?on=1&place=" + other)).status, 204);
   await post("/api/start?client=aa&u=off");
   const typedBefore = typed();
   assert.equal((await post("/api/use?on=0&place=" + place)).status, 204);

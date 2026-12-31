@@ -80,10 +80,14 @@ export class Listen {
   }
   /** この相手と話せなくなった。話している途中の声や、渡す前の言葉は捨てる。移った後の分まで、あとで届かないように */
   abandon(s) {
-    this.cancels++;
+    s.dropped++;
     if (this.to === s) this.forget();
     this.segments = this.segments.filter((x) => x.s !== s);
     for (const x of this.uttering.values()) if (x.s === s) x.s = null;
+  }
+  /** 言葉を捨てたら変わる印。相手ごとに捨てた分は、ほかの相手への言葉には響かない */
+  mark(s) {
+    return `${this.cancels}.${s?.dropped}`;
   }
   forget() {
     this.words = this.fixed = "";
@@ -120,12 +124,12 @@ export class Listen {
   /** 話している途中の声を、画面に出すためだけに聞き取る。渡す言葉は、途切れてから聞き直す */
   async peek(u, pcm) {
     const began = this.uttering.get(u);
-    const mine = this.cancels;
     if (!this.careful || this.peeking || !began?.s || pcm.length < 32000) return;
+    const mine = this.mark(began.s);
     this.peeking = true;
     try {
       const text = await this.hear(pcm, began.s);
-      if (text && mine === this.cancels && this.uttering.has(u) && (!this.to || this.to === began.s))
+      if (text && mine === this.mark(began.s) && this.uttering.has(u) && (!this.to || this.to === began.s))
         this.tellTo(began.s, { type: "heard", text: this.words + text });
     } catch (e) {
       this.log("peek", e.message);
@@ -156,7 +160,7 @@ export class Listen {
   async next({ pcm, s, ...when }) {
     if (this.words && this.to !== s) await this.flush(); // 別の相手への言葉とは、つなげない
     this.hearing = true;
-    const mine = this.cancels;
+    const mine = this.mark(s);
     let more;
     try {
       more = await this.hearMore(pcm, s);
@@ -165,7 +169,7 @@ export class Listen {
     } finally {
       this.hearing = false;
     }
-    if (mine !== this.cancels) return;
+    if (mine !== this.mark(s)) return;
     const text = more.alone;
     if (!text) return this.noise(s);
     if (when.brief && this.isCurrent(s)) {
@@ -211,7 +215,7 @@ export class Listen {
     }
     try {
       const j = await this.judge(this.words, s);
-      if (mine !== this.cancels) return;
+      if (mine !== this.mark(s)) return;
       this.addressed = j.addressed >= 0.35;
       // 考えているだけなら渡さずに待ち、続きの言葉とつなげる
       const think = this.addressed && j.thinking >= 0.6;

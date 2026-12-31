@@ -1,6 +1,6 @@
 // 声と Claude Code の間に立つ。ブラウザ ⇄ ここ ⇄ 端末の道具（入力）・フック（返事）
 import { execFile } from "node:child_process";
-import { readFileSync, mkdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,7 +84,9 @@ function use(place, on) {
   const off = new Set(sessions.off);
   if (on) off.delete(place);
   else off.add(place);
-  writeFileSync(offFile, JSON.stringify([...off]), { mode: 0o600 }); // 書けなければ、何も変えない
+  // 書けなければ、何も変えない
+  writeFileSync(offFile + ".new", JSON.stringify([...off]), { mode: 0o600 });
+  renameSync(offFile + ".new", offFile);
   const lent = mine.filter(shared);
   sessions.off = off;
   for (const s of mine) {
