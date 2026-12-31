@@ -260,3 +260,17 @@ test("読み上げの知らせは、たくさん溜まっても、終わって�
   s.scheduled(1, 1, 1);
   assert.equal(got.length, n); // 忘れた後に遅れて届いても、もう一度は始めない
 });
+
+test("配るファイルの一覧に、読み込むファイルがすべて入っている", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { files } = JSON.parse(readFileSync("package.json", "utf8"));
+  const seen = new Set();
+  const visit = (f) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    assert.ok(files.includes(f), f + " が package.json の files に無い");
+    for (const [, next] of readFileSync(f, "utf8").matchAll(/from "\.\/([\w-]+\.mjs)"/g)) visit(next);
+  };
+  for (const f of ["server.mjs", "relay.mjs", "wrap.mjs"]) visit(f);
+  assert.ok(seen.size > 8);
+});

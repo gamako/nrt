@@ -3,35 +3,22 @@ import { execFile } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import { createHash, timingSafeEqual } from "node:crypto";
-import {
-  readFileSync,
-  appendFileSync,
-  mkdirSync,
-  writeFileSync,
-  existsSync,
-  readdirSync,
-  statSync,
-  rmSync,
-} from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   history,
-  PASTE,
   Reader,
   answer,
   ending,
-  imageType,
   isCancel,
   isNow,
   isStop,
   operation,
   read,
   readings,
-  safeName,
   shown,
-  summary,
   typed,
   unspoken,
   voiceTag,
@@ -40,6 +27,8 @@ import {
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
+import { Gateway, whyNotHeard } from "./gateway.mjs";
+import { Pastes } from "./pastes.mjs";
 import { Speech } from "./speech.mjs";
 import { holder, lines, send } from "./wire.mjs";
 import { MacEar, canHear } from "./hear.mjs";
@@ -63,89 +52,17 @@ const dailyUsd = Number(process.env.NRT_DAILY_USD || 1);
 const log = (...x) => console.log(new Date().toISOString(), ...x);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// ---- 外の API（学習に使わせない）
-const spendFile = stateDir + "/spend.jsonl";
-const boot = Date.now();
-let spent = [];
-try {
-  spent = readFileSync(spendFile, "utf8")
-    .trim()
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => JSON.parse(l));
-} catch {
-  /* 初回 */
-}
-const spend = () => ({ ...summary(spent, { session: current?.session, boot, now: Date.now() }), limit: dailyUsd });
+// ---- 声を文字にし、言い終わりを決める
+const gateway = new Gateway({ key: apiKey, file: stateDir + "/spend.jsonl", dailyUsd, changed: () => tellSpend() });
 const tellSpend = () => {
-  const { session, today } = spend();
+  const { session, today } = gateway.spend(current?.session);
   tell({ type: "spend", session, today });
 };
-/** 声の聞き取りの失敗を、原因が分かる言葉にする。声が聞き取りにくかったのとは違うので */
-function whyNotHeard(e) {
-  if (e.name === "TimeoutError") return "ネットワークエラーのようです（聞き取りのサービスから返事がありません）";
-  if (e instanceof TypeError && e.message === "fetch failed")
-    return "ネットワークエラーです（聞き取りのサービスにつながりません）";
-  if (/^transcription 5\d\d:/.test(e.message))
-    return "聞き取りのサービスが、一時的に使えません。少し待って、もう一度話してください";
-}
-async function gateway(kind, model, body, session, more) {
-  if (spent.reduce((n, s) => (s.time > Date.now() - 86400e3 ? n + s.usd : n), 0) >= dailyUsd)
-    throw new Error("音声の 1 日の費用の上限に達しました");
-  const r = await fetch(`https://ai-gateway.vercel.sh/v4/ai/${kind}-model`, {
-    method: "POST",
-    signal: AbortSignal.timeout(15000),
-    body: JSON.stringify(body),
-    headers: {
-      authorization: `Bearer ${apiKey()}`,
-      "content-type": "application/json",
-      "ai-gateway-protocol-version": "0.0.1",
-      "ai-gateway-auth-method": "api-key",
-      [`ai-${kind}-model-specification-version`]: "4",
-      "ai-model-id": model,
-    },
-  });
-  if (!r.ok) throw new Error(`${kind} ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const reply = await r.json();
-  const s = { time: Date.now(), usd: Number(reply.providerMetadata?.gateway?.cost) || 0, kind, session, ...more };
-  spent.push(s);
-  appendFileSync(spendFile, JSON.stringify(s) + "\n", { mode: 0o600 });
-  tellSpend();
-  return reply;
-}
-const noTraining = { disallowPromptTraining: true };
-function wav(pcm) {
-  const h = Buffer.alloc(44);
-  h.write("RIFF", 0);
-  h.writeUInt32LE(36 + pcm.length, 4);
-  h.write("WAVEfmt ", 8);
-  h.writeUInt32LE(16, 16);
-  h.writeUInt16LE(1, 20);
-  h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(16000, 24);
-  h.writeUInt32LE(32000, 28);
-  h.writeUInt16LE(2, 32);
-  h.writeUInt16LE(16, 34);
-  h.write("data", 36);
-  h.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([h, pcm]);
-}
 const macEar = new MacEar(stateDir, log);
 let onMac = false; // この Mac の中で文字にするか。画面で選ぶ。失敗しても、声を外に送って代わりにすることはしない
 async function hear(pcm, s) {
   if (onMac || !apiKey()) return (await macEar.hear(pcm)).trim();
-  const r = await gateway(
-    "transcription",
-    "microsoft/mai-transcribe-2.5",
-    {
-      audio: wav(pcm).toString("base64"),
-      mediaType: "audio/wav",
-      providerOptions: { gateway: noTraining, microsoft: { language: "ja" } },
-    },
-    s.session,
-    { seconds: pcm.length / 32000 },
-  );
-  return (r.text ?? "").trim();
+  return gateway.transcribe(pcm, s.session);
 }
 let byShape = false; // 言い終わりを、言葉の終わりの形と間の長さだけで決めるか（外に送らない）。画面で選ぶ
 /** 形だけで決めるときの、待つ長さ。話しかけた声かどうかは見分けられないので、全部渡す。長く話した後の間は、短めに切り上げる */
@@ -156,39 +73,7 @@ function judgeByShape(text) {
 }
 async function judge(text, s) {
   if (byShape || !apiKey()) return judgeByShape(text);
-  const r = await gateway(
-    "decision",
-    "typesafe-ai/jev-1.16.0",
-    {
-      providerOptions: { gateway: noTraining },
-      stateParts: [
-        {
-          type: "text",
-          text: JSON.stringify({ assistant_last_message: s.lastReply.slice(-1000), user_words_so_far: text }),
-        },
-      ],
-      questions: {
-        finished: {
-          type: "boolean",
-          instructions:
-            "Has the speaker finished what they wanted to say, so that the assistant should answer now? The text is Japanese speech recognition output. Answer no if the sentence is cut off or more is clearly coming.",
-        },
-        addressed: {
-          type: "boolean",
-          instructions:
-            "Is the speaker talking to the AI coding assistant (Claude, クロード), rather than to another person in the room, on the phone, or is it a TV?",
-        },
-        thinking: {
-          type: "boolean",
-          instructions:
-            "Is the speaker only thinking aloud, hesitating or announcing that they are about to speak (for example うーんと、そうだな / えっと、ちょっと待って / 今はその), with no question, request, answer or opinion yet, so that the assistant should stay silent and keep waiting? Answer no if the words contain anything to respond to, including a short answer to the assistant's last question such as はい or いいえ.",
-        },
-      },
-    },
-    s.session,
-  );
-  const p = (n, none = 1) => Number(r.answers?.[n]?.probability ?? none);
-  return { finished: p("finished"), addressed: p("addressed"), thinking: p("thinking", 0) };
+  return gateway.judge(text, s.lastReply, s.session);
 }
 async function voiceOf(text) {
   const post = async (path, body) => {
@@ -626,30 +511,12 @@ function drop() {
 })();
 
 // ---- 画面に貼った画像と文章。ファイルに置き、次に渡す言葉に場所を付ける
-const pasteDir = process.env.NRT_PASTES || homedir() + "/.cache/nrt/pastes";
-const pastes = new Map();
-let pasteId = Date.now(); // 番号 → 場所と種類
-try {
-  for (const f of readdirSync(pasteDir))
-    if (PASTE.test(f) && Date.now() - statSync(`${pasteDir}/${f}`).mtimeMs > 7 * 86400e3) rmSync(`${pasteDir}/${f}`);
-} catch (e) {
-  log("pastes", e.message);
-}
-const listed = (ids) => ids.map((id) => ({ id, text: pastes.get(id).text, name: pastes.get(id).name }));
-const KIND = { txt: "文章", file: "ファイル" }; // ほかは画像
+const pastes = new Pastes(process.env.NRT_PASTES || homedir() + "/.cache/nrt/pastes", log);
 const tellLine = () => tell({ type: "line", text: current?.line ?? "" }); // ステータスライン（nrt line が送る）
-const tellPastes = () => tell({ type: "pastes", items: listed(current?.attached ?? []) });
+const tellPastes = () => tell({ type: "pastes", items: pastes.listed(current?.attached ?? []) });
 async function attach(s, bytes, isText, name) {
   if (!bytes.length) return false;
-  const type = isText ? "txt" : (imageType(bytes) ?? "file"),
-    called = type === "file" ? safeName(name) : undefined;
-  const id = ++pasteId,
-    file = called ? `${id}-${called}` : `${id}.${type}`,
-    path = `${pasteDir}/${file}`;
-  writeFileSync(path, bytes, { mode: 0o600 });
-  // 別の機械の相手には、そこにも置く。画面に出すのは、いつも手元のもの
-  const there = s.host ? await s.paste(file, bytes) : path;
-  pastes.set(id, { path, there, type, name: called, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined });
+  const id = await pastes.add(bytes, isText, name, s.host && ((file, bytes) => s.paste(file, bytes)));
   s.attached.push(id);
   tellPastes();
   return true;
@@ -702,7 +569,7 @@ async function submit(s, text, spoken) {
         [
           ...(spoken ? [voiceTag(spoken, s.screen, quiet)] : []),
           ...(t ? [t] : []),
-          ...pasted.map((id) => `[${KIND[pastes.get(id).type] ?? "画像"} ${pastes.get(id).there}]`),
+          ...pasted.map((id) => pastes.tag(id)),
         ].join(" "),
       );
     } finally {
@@ -710,7 +577,7 @@ async function submit(s, text, spoken) {
       if (!ok) s.attached = [...pasted, ...s.attached];
       if (pasted.length) tellPastes();
     }
-    if (ok) tellTo(s, { type: "sent", text: t, queued, pastes: listed(pasted) });
+    if (ok) tellTo(s, { type: "sent", text: t, queued, pastes: pastes.listed(pasted) });
     return ok;
   } catch (e) {
     fail("入力できませんでした", e);
@@ -1085,7 +952,11 @@ async function hook(h, client, onClose) {
   s.approved.delete(key);
   log("permission", h.permission_mode, h.tool_name, until > Date.now() ? "approved" : "ask");
   if (until > Date.now()) return reply({ behavior: "allow" });
-  if (s.plain && h.tool_name === "Read" && dirname(h.tool_input?.file_path ?? "") === (s.host ? s.pasteDir : pasteDir))
+  if (
+    s.plain &&
+    h.tool_name === "Read" &&
+    dirname(h.tool_input?.file_path ?? "") === (s.host ? s.pasteDir : pastes.dir)
+  )
     return reply({ behavior: "allow" }); // 画面に貼ったもの
   if (!device || !watching || s.pending || (s.plain && (s !== current || looking))) return; // 端末の確認画面に任せる
   const a = { id: ++askId, tool: h.tool_name, text, key };
@@ -1127,24 +998,13 @@ async function past(s) {
     items = [{ note: "前の会話を読めませんでした" }];
   }
   return items.map(({ files, ...x }) =>
-    files ? { ...x, pastes: listed(files.map((f) => known(f, s.host ? s.pasteDir : pasteDir)).filter(Boolean)) } : x,
+    files
+      ? {
+          ...x,
+          pastes: pastes.listed(files.map((f) => pastes.known(f, s.host ? s.pasteDir : pastes.dir)).filter(Boolean)),
+        }
+      : x,
   );
-}
-/** 記録に出てくる貼ったもの。手元の置き場所に残っているものだけ、番号を返す。dir は相手の機械での置き場所で、ファイル名だけを使う */
-function known(there, dir) {
-  const [file, id, plain, name] = there.startsWith(dir + "/") ? (PASTE.exec(there.slice(dir.length + 1)) ?? []) : [];
-  const type = plain ?? "file",
-    path = `${pasteDir}/${file}`;
-  if (!id || !existsSync(path)) return null;
-  if (!pastes.has(+id))
-    pastes.set(+id, {
-      path,
-      there,
-      type,
-      name,
-      text: type === "txt" ? readFileSync(path, "utf8").slice(0, 300) : undefined,
-    });
-  return +id;
 }
 
 // ---- 受け口（127.0.0.1 だけ）
@@ -1357,17 +1217,15 @@ async function serve(req, res) {
       if (url.pathname === "/api/spend")
         return res
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-          .end(JSON.stringify(spend()));
+          .end(JSON.stringify(gateway.spend(current?.session)));
       if (url.pathname === "/api/audio") {
         const b = audios.get(Number(url.searchParams.get("id")));
         return b ? res.writeHead(200, { "content-type": "audio/wav" }).end(b) : end(404);
       }
       if (url.pathname === "/api/image") {
-        const p = pastes.get(Number(url.searchParams.get("id")));
-        return p && !KIND[p.type]
-          ? res
-              .writeHead(200, { "content-type": "image/" + p.type, "x-content-type-options": "nosniff" })
-              .end(readFileSync(p.path))
+        const p = pastes.image(Number(url.searchParams.get("id")));
+        return p
+          ? res.writeHead(200, { "content-type": p.type, "x-content-type-options": "nosniff" }).end(p.bytes)
           : end(404);
       }
       if (url.pathname === "/api/live") {
@@ -1474,8 +1332,7 @@ async function serve(req, res) {
       const id = Number(url.searchParams.get("id"));
       if (!current?.attached.includes(id)) return end(404);
       current.attached = current.attached.filter((x) => x !== id);
-      rmSync(pastes.get(id).path, { force: true });
-      pastes.delete(id);
+      pastes.remove(id);
       tellPastes();
       return end(204);
     }
