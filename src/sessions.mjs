@@ -222,6 +222,12 @@ export class Sessions {
     return [...this.list.values()].find((s) => s.pending?.id === id || s.held.has(id)) ?? null;
   }
   /** 画面の一覧。機械と、端末の道具ごとにまとめる。名前はフォルダー名で、同じ名前があれば親のフォルダーも付ける */
+  /** 使わない相手。今は動いていないものも、戻せるように出す */
+  offView() {
+    const here = this.view(null, true),
+      seen = new Set(here.map((x) => x.place));
+    return [...here, ...[...this.off].filter((x) => !seen.has(x)).map((place) => ({ place, gone: true }))];
+  }
   view(current, off = false) {
     const all = [...this.list.values()].filter((s) => this.isOff(s) === off),
       same = (s) => all.filter((x) => x.host === s.host && basename(x.cwd) === basename(s.cwd)).length > 1;

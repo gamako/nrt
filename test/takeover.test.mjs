@@ -208,6 +208,19 @@ test("別の機械の nrt と、claude を 1 つずつ選んで使う", async (t
   await sleep(300);
   assert.ok(has(near, there(two)) && !far.item(me).elsewhere && far.item(two).elsewhere);
 
+  // いる機械で使わないことにしたら、別の機械の画面からも外れ、許可の確認も端末だけになる。戻せば、また並ぶ
+  near.got.splice(0, near.got.length - 1);
+  await take(near, there().client);
+  await until("こちらで使う", () => has(near, there()));
+  const place = encodeURIComponent(far.item(me).place);
+  assert.equal((await far.post("/api/use?on=0&place=" + place)).status, 204);
+  await until("こちらからも外れる", () => near.last("gone") && !there());
+  assert.equal(await fire(ls, "wait"), "");
+  assert.equal((await far.post("/api/use?on=1&place=" + place)).status, 204);
+  await until("また並ぶ", () => there() && !there().elsewhere && far.item(me));
+  await take(near, there(two).client);
+  await until("選び直す", () => has(near, there(two)));
+
   // 切れたら空く。向こうは自動では選ばず、こちらはつなぎ直して選び直す
   const cut = () => process.kill(Number(readFileSync(dir + "/link", "utf8")));
   cut();

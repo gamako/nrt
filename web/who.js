@@ -49,7 +49,7 @@ export function who(items, hosts = [], only = false, off = []) {
   $("who").hidden = items.length === 1 && !ui.choosing && !hosts.length;
   if (!items.length && !hosts.length)
     return $("who").replaceChildren(
-      off.length
+      off.some((x) => !x.gone)
         ? "使う相手がいません。設定の「相手」で選べます"
         : "つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください",
     );

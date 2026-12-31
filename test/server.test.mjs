@@ -522,7 +522,10 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   // 使わないことにした相手は、一覧から外れ、選べず、許可の確認も端末に任せる。起動し直しても続く
   const place = encodeURIComponent(item("aa").place);
   assert.equal((await post("/api/use?on=0&place=nowhere")).status, 404);
+  await post("/api/start?client=aa&u=off");
+  const typedBefore = typed();
   assert.equal((await post("/api/use?on=0&place=" + place)).status, 204);
+  await post("/api/segment?u=off", Buffer.alloc(8000, 1)); // 話している途中の言葉も、届かない
   await until("離れた知らせ", () => last("gone")?.off);
   assert.ok(!item("aa"));
   assert.deepEqual(
@@ -536,6 +539,8 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
     ).text(),
     "",
   );
+  await sleep(700);
+  assert.equal(typed(), typedBefore);
   disconnect();
   server.kill();
   await new Promise((ok) => server.on("exit", ok));
@@ -543,6 +548,12 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await up();
   await connect();
   await until("外れたままの一覧", () => last("list")?.off.length === 1 && last("list").items.length === 1);
+  // 覚えられないときは、何も変えない
+  rmSync(dir + "/unused.json");
+  mkdirSync(dir + "/unused.json");
+  assert.equal((await post("/api/use?on=1&place=" + place)).status, 500);
+  assert.equal(last("list").items.length, 1);
+  rmSync(dir + "/unused.json", { recursive: true });
   assert.equal((await post("/api/use?on=1&place=" + place)).status, 204);
   await until("戻る", () => item("aa"));
   assert.equal(item("aa").current, false); // 戻しても、勝手には選ばない

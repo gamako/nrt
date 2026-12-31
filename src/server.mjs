@@ -80,28 +80,47 @@ try {
 }
 function use(place, on) {
   const mine = [...sessions.list.values()].filter((s) => placeOf(s) === place);
-  if (!mine.length) return false;
-  if (on) sessions.off.delete(place);
-  else sessions.off.add(place);
-  writeFileSync(offFile, JSON.stringify([...sessions.off]), { mode: 0o600 });
+  if (!mine.length && !sessions.off.has(place)) return false;
+  const off = new Set(sessions.off);
+  if (on) off.delete(place);
+  else off.add(place);
+  writeFileSync(offFile, JSON.stringify([...off]), { mode: 0o600 }); // 書けなければ、何も変えない
+  const lent = mine.filter(shared);
+  sessions.off = off;
   for (const s of mine) {
     s.unread = false;
-    if (on) continue;
+    if (on) {
+      if (shared(s)) for (const g of guests) g.added(s);
+      continue;
+    }
+    listen.abandon(s);
+    unask(s);
     s.pending?.done("closed");
     choice.leave(s);
+    if (!lent.includes(s)) continue;
+    // 別の機械の画面からも外す
+    s.guest = null;
+    s.elsewhere = false;
+    for (const g of guests) g.removed(s);
   }
   tellPastes();
   tellLine();
   tellList();
   return true;
 }
+/** 声を作るところ（kome か voicevox）。全員の分と、相手ごとの分。相手を切り替えたら、返事が来る前に替える */
+let makers = { all: "kome", places: new Map() };
+const makerNow = () => (choice.current && makers.places.get(placeOf(choice.current))) ?? makers.all;
 const choice = new Choice({
   file: stateDir + "/current",
   sessions,
   tell,
   past: (s) => past(s, true),
   on: {
-    clear: () => talk.clear(),
+    clear: () => {
+      talk.clear();
+      talk.maker = makerNow();
+    },
     abandon: (s) => listen.abandon(s),
     unask: (s) => unask(s),
     owner: (s) => tellOwner(s),
@@ -115,7 +134,7 @@ const tellTo = (s, m) => {
 }; // 選んでいない相手の分は、画面に出さない
 const listing = () => ({
   items: sessions.view(choice.current),
-  off: sessions.view(null, true),
+  off: sessions.offView(),
   hosts: hosts.view(),
   look: choice.looking,
 });
@@ -191,7 +210,7 @@ const hosts = new Hosts({
 // ---- 客。別の機械の nrt が、ssh の先の中継を通してつながり、この機械の claude を一緒に使う。
 // 出来事は全員に届け、どの画面がどの相手を選んでいるかは、このサーバーだけが決める
 const guests = new Set(),
-  shared = (s) => s.plain && !s.host;
+  shared = (s) => s.plain && !s.host && !sessions.isOff(s);
 const tellOwner = (s) => {
   if (s && shared(s)) for (const g of guests) g.owner(s);
 };
@@ -428,6 +447,7 @@ async function submit(s, text, spoken) {
   }
 }
 const free = (s) => {
+  if (sessions.isOff(s)) throw new Error("使わないことにした相手です");
   if (choice.barred(s)) throw new Error("ほかの画面で使っています");
 };
 /** 作業中に渡した言葉はキューで待つ。それをすぐ渡すキー（chat:sendNow）を押す。
@@ -491,7 +511,7 @@ const card = (s, a, isHeld) => tellTo(s, { type: "ask", id: a.id, tool: a.tool, 
 /** 画面のボタン。待っている確認にも、保留にしたものにも使う */
 async function press(id, allow) {
   const s = sessions.asking(id);
-  if (!s || choice.barred(s)) return false;
+  if (!s || choice.barred(s) || sessions.isOff(s)) return false;
   if (s.pending?.id === id) {
     s.pending.done(allow ? "allow" : "deny");
     return true;
@@ -915,13 +935,18 @@ const postRoutes = {
     return items.length ? 204 : 404;
   },
   "/api/voice": async (c) => {
-    const want = c.text("name");
-    const mine = ++voicePicks;
-    if (want !== "kome" && !(want === "voicevox" && (await voicevox.up()))) return 409;
+    const mine = ++voicePicks,
+      want = await c.read(1e6),
+      places = Object.entries(want?.places ?? {}),
+      asks = want?.all === "voicevox" || places.some(([, x]) => x === "voicevox"),
+      up = asks && (await voicevox.up()),
+      maker = (x) => (up && x === "voicevox" ? x : "kome");
     if (mine !== voicePicks) return; // 待っている間に、選び直した
+    makers = { all: maker(want?.all), places: new Map(places.map(([k, x]) => [k, maker(x)])) };
     const pace = Number(c.text("speed"));
-    talk.maker = want;
+    talk.maker = makerNow();
     talk.speed = voicevox.speed = pace >= 0.5 && pace <= 3 ? pace : speed; // 画面で選んでいなければ、起動したときの速さ
+    if (asks && !up) return 409;
   },
   "/api/hush": () => {
     // 今の返事だけ、読み上げをやめる。まだ書いている途中なら、その続きも読まない

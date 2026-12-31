@@ -74,6 +74,14 @@ export const setApart = (on) => keepHere(on ? { voice: chosen(), tuned: tuned() 
 export function chosen() {
   return apartHere()?.voice ?? globalThis.localStorage?.getItem("voice") ?? "kome";
 }
+/** 声を作るところ。全員の分と、相手ごとの分 */
+export const makers = () => {
+  const maker = (id) => (id === "voicevox" ? id : "kome");
+  return {
+    all: maker(globalThis.localStorage?.getItem("voice")),
+    places: Object.fromEntries([...places()].map(([k, x]) => [k, maker(x?.voice)])),
+  };
+};
 export function choose(id) {
   if (isApart()) keepHere({ voice: id });
   else localStorage.setItem("voice", id);

@@ -5,6 +5,7 @@ import { post } from "./net.js";
 import { sample } from "./play.js";
 import { ui } from "./state.js";
 import { addVoicevox, aimVoice, startVoices, useKome } from "./voice-edit.js";
+import { makers } from "./voices.js";
 
 const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
 export function showSpend(m) {
@@ -15,14 +16,12 @@ export function showSpend(m) {
 let asked = 0;
 export async function setVoice() {
   const mine = ++asked;
-  const v = $("voice").value === "voicevox" ? "voicevox" : "kome",
-    speed = "&speed=" + (localStorage.getItem("speed") ?? ""), // 選んでいなければ、サーバーの速さのまま
-    r = ui.on ? await post(`/api/voice?name=${v}${speed}`) : { ok: true };
+  const speed = localStorage.getItem("speed") ?? "", // 選んでいなければ、サーバーの速さのまま
+    r = ui.on ? await post("/api/voice?speed=" + speed, JSON.stringify(makers())) : { ok: true };
   if (mine !== asked) return; // 待っている間に、選び直した
-  if (r && !r.ok) {
+  if (r && !r.ok && $("voice").value === "voicevox") {
     add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。");
     useKome();
-    post("/api/voice?name=kome" + speed);
   }
 }
 const how = () => (ui.keyed ? (localStorage.getItem("careful") ?? "0") : "mac"),
