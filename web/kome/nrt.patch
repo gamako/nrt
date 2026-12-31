@@ -12,17 +12,17 @@
  /// Gives the number of samples (24 kHz) at `sound()`; the answer is the reading in use, or what went wrong.
  #[no_mangle]
 -pub extern "C" fn say(p: *mut u8, n: usize, speed: f32) -> usize {
-+pub extern "C" fn say(p: *mut u8, n: usize, speed: f32) -> usize { say_as(p, n, speed, 0.0, 1.0, 0.0, 1.0, 0.0) }
++pub extern "C" fn say(p: *mut u8, n: usize, speed: f32) -> usize { say_as(p, n, speed, 0.0, 1.0, 0.0, 1.0, 0.0, 1) }
 +
 +/// `say` with everything that can be set, as in web/src/lib.rs (added for nrt): pitch and timbre in semitones, the others 1 as the
-+/// voice is; accent 0 is flat; whisper from 0 to 1.
++/// voice is; accent 0 is flat; whisper from 0 to 1; who: which voice of the file (kome-tts has 1 only, mame-tts 0 to 3).
 +#[no_mangle]
-+pub extern "C" fn say_as(p: *mut u8, n: usize, speed: f32, pitch: f32, accent: f32, timbre: f32, volume: f32, whisper: f32) -> usize {
++pub extern "C" fn say_as(p: *mut u8, n: usize, speed: f32, pitch: f32, accent: f32, timbre: f32, volume: f32, whisper: f32, who: usize) -> usize {
      let t = text(p, n);
      let (s, y) = t.split_once('\n').unwrap_or_default();
      let y = polite(y);
 +    // the size of the mouth: spoken lower and slower by as much, then played faster
-+    let how = Say { speed: speed / 2f32.powf(timbre / 12.0), shift: pitch - timbre, range: accent, whisper, ..Say::default() };
++    let how = Say { speed: speed / 2f32.powf(timbre / 12.0), shift: pitch - timbre, range: accent, whisper, voice: who, ..Say::default() };
      APP.with(|a| {
          let a = &mut *a.borrow_mut();
 -        let got = a.voice.as_ref().ok_or("no voice".to_string()).and_then(|v| utter(v, &s.nfkc().collect::<String>(), &y, &[], &Say { speed, ..Say::default() }));

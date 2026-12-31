@@ -50,9 +50,9 @@ export async function load(files = {}) {
     /** a sentence -> its reading with accents */
     reading: s => marks(Yomi.phrases(reader.read(s))),
     /** a sentence -> { pcm: Float32Array, reading }; give a reading of your own to correct it */
-    // changed for nrt: pitch and timbre in semitones, accent and volume 1 as the voice is, whisper from 0 to 1
-    say(s, { speed = 1, pitch = 0, accent = 1, timbre = 0, volume = 1, whisper = 0, reading = this.reading(s) } = {}) {
-      const n = x.say_as(...put(enc.encode(s.replace(/\n/g, " ") + "\n" + reading)), speed, pitch, accent, timbre, volume, whisper), r = said();
+    // changed for nrt: pitch and timbre in semitones, accent and volume 1 as the voice is, whisper from 0 to 1, who: which voice of the file
+    say(s, { speed = 1, pitch = 0, accent = 1, timbre = 0, volume = 1, whisper = 0, who = 1, reading = this.reading(s) } = {}) {
+      const n = x.say_as(...put(enc.encode(s.replace(/\n/g, " ") + "\n" + reading)), speed, pitch, accent, timbre, volume, whisper, who), r = said();
       if (!n) throw new Error(r || "nothing to read");
       return { pcm: new Float32Array(x.memory.buffer, x.sound(), n).slice(), reading: r };
     },

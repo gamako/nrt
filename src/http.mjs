@@ -42,6 +42,7 @@ const FILES = {
   "/kome/mame-yomi.lzma": ["kome/mame-yomi.lzma", BYTES, DAY],
   "/kome/words.lzma": ["kome/words.lzma", BYTES, DAY],
   "/kome/voice.lzma": ["kome/voice.lzma", BYTES, DAY],
+  "/kome/mame-voice.bin": ["kome/mame-voice.bin", BYTES, DAY],
 };
 const NO_KEY =
   '<!doctype html><meta name="viewport" content="width=device-width"><title>nrt</title><p>合言葉の付いた URL から開いてください。端末で <code>nrt url</code> と打つと出ます。';

@@ -112,6 +112,11 @@ test("声の種類を変えると音が変わり、標準は元の声のまま",
     loud = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length),
     plain = kome.say(text, { speed: 1.3 }).pcm;
   assert.deepEqual(kome.say(text, { ...STYLES.kome, speed: 1.3 }).pcm, plain);
+  kome.openVoice(new Uint8Array(readFileSync(here("kome/mame-voice.bin"))));
+  const male = kome.say(text, { ...STYLES.male, speed: 1.3 }).pcm;
+  assert.ok(male.every(Number.isFinite) && loud(male) > 0.005);
+  kome.openVoice(new Uint8Array(readFileSync(here("kome/voice.lzma"))));
+  assert.deepEqual(kome.say(text, { speed: 1.3 }).pcm, plain); // 入れ替えて戻しても同じ
   for (const name of ["calm", "child", "whisper"]) {
     const { pcm } = kome.say(text, { ...STYLES[name], speed: 1.3 });
     assert.ok(pcm.every(Number.isFinite) && loud(pcm) > 0.005, name);
