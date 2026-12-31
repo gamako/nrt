@@ -49,15 +49,53 @@ export const voices = () => [...BUILT, ...own()];
 export const find = (id) => voices().find((v) => v.id === id) ?? BUILT[0];
 export const isOwn = (id) => id.startsWith("own-");
 
+/** 声を選ぶ範囲。普段は全員に同じ声。相手（機械とフォルダー）だけの声を決めてあれば、そちらを使う */
+let place = "";
+const places = () => {
+  const all = saved("places");
+  return new Map(all && typeof all === "object" ? Object.entries(all) : []);
+};
+const apartHere = () => {
+  const x = place && places().get(place);
+  return typeof x?.voice === "string" ? x : null;
+};
+const keepHere = (x) => {
+  const all = places();
+  if (x) all.set(place, x);
+  else all.delete(place);
+  localStorage.setItem("places", JSON.stringify(Object.fromEntries(all)));
+};
+/** 話す相手が替わった */
+export const aimAt = (where) => (place = where ?? "");
+export const isApart = () => !!apartHere();
+/** この相手だけの声にする・やめる。始めるときは、今の声から */
+export const setApart = (on) => keepHere(on ? { voice: chosen(), tuned: tuned() } : null);
+/** 選んである声の番号 */
+export function chosen() {
+  return apartHere()?.voice ?? globalThis.localStorage?.getItem("voice") ?? "kome";
+}
+export function choose(id) {
+  if (isApart()) keepHere({ voice: id });
+  else localStorage.setItem("voice", id);
+  untune();
+}
+const tuned = () => (isApart() ? apartHere().tuned : saved("tuned"));
+
 /** 今の声。選んだ声に、つまみで動かした分（まだ保存していないもの）を重ねる */
 export function now(id) {
-  const t = saved("tuned");
+  const t = tuned();
   return t?.of === id ? { ...find(id), ...tidy(t) } : find(id);
 }
 export const isTuned = (id) => KEYS.some((k) => now(id)[k] !== find(id)[k]);
-export const tune = (id, part) =>
-  localStorage.setItem("tuned", JSON.stringify({ ...tidy({ ...now(id), ...part }), of: id }));
-export const untune = () => localStorage.removeItem("tuned");
+export function tune(id, part) {
+  const t = { ...tidy({ ...now(id), ...part }), of: id };
+  if (isApart()) keepHere({ ...apartHere(), tuned: t });
+  else localStorage.setItem("tuned", JSON.stringify(t));
+}
+export function untune() {
+  if (isApart()) keepHere({ voice: apartHere().voice });
+  else localStorage.removeItem("tuned");
+}
 
 /** 保存するときの、初めの名前。自分の声なら同じ名前（上書き）、初めからある声なら番号を付ける */
 export function nameFor(id) {

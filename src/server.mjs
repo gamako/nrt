@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { history, Reader, isNow, isStop, operation, shown, typed, unspoken, voiceTag, unwrap } from "./text.mjs";
-import { Ordered, Sessions, note } from "./sessions.mjs";
+import { Ordered, Sessions, note, placeOf } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
 import { Gateway } from "./gateway.mjs";
@@ -71,6 +71,30 @@ const sessions = new Sessions(stateDir + "/sessions", plainDir, {
     if (!owns()) throw new Error("この機械の claude を、別の nrt が使っています");
   },
 });
+// nrt で使わない相手。一覧に出さず、許可の確認も端末に任せる
+const offFile = stateDir + "/unused.json";
+try {
+  sessions.off = new Set(JSON.parse(readFileSync(offFile, "utf8")).filter((x) => typeof x === "string"));
+} catch {
+  /* まだ無い */
+}
+function use(place, on) {
+  const mine = [...sessions.list.values()].filter((s) => placeOf(s) === place);
+  if (!mine.length) return false;
+  if (on) sessions.off.delete(place);
+  else sessions.off.add(place);
+  writeFileSync(offFile, JSON.stringify([...sessions.off]), { mode: 0o600 });
+  for (const s of mine) {
+    s.unread = false;
+    if (on) continue;
+    s.pending?.done("closed");
+    choice.leave(s);
+  }
+  tellPastes();
+  tellLine();
+  tellList();
+  return true;
+}
 const choice = new Choice({
   file: stateDir + "/current",
   sessions,
@@ -89,7 +113,12 @@ const choice = new Choice({
 const tellTo = (s, m) => {
   if (s === choice.current && choice.settled) tell(m);
 }; // 選んでいない相手の分は、画面に出さない
-const listing = () => ({ items: sessions.view(choice.current), hosts: hosts.view(), look: choice.looking });
+const listing = () => ({
+  items: sessions.view(choice.current),
+  off: sessions.view(null, true),
+  hosts: hosts.view(),
+  look: choice.looking,
+});
 const tellList = () => tell({ type: "list", ...listing() });
 /** 選んでいる相手の、会話の記録にまだ無い分を画面に送る */
 function tellCurrent(mid = false) {
@@ -131,7 +160,14 @@ function changed(added, removed, cut = false) {
   }
   choice.resume(added);
   // ほかに誰もいないところで始まったものは、選ぶまでもない
-  if (!choice.current && added.length === 1 && !added[0].plain && sessions.list.size === 1) choice.select(added[0]);
+  if (
+    !choice.current &&
+    added.length === 1 &&
+    !added[0].plain &&
+    !sessions.isOff(added[0]) &&
+    sessions.view().length === 1
+  )
+    choice.select(added[0]);
   tellList();
 }
 const hosts = new Hosts({
@@ -608,7 +644,7 @@ async function hook(h, client, onClose) {
     dirname(h.tool_input?.file_path ?? "") === (s.host ? s.pasteDir : pastes.dir)
   )
     return reply({ behavior: "allow" }); // 画面に貼ったもの
-  if (!device || !watching || s.pending || (s.plain && !choice.has(s))) return; // 端末の確認画面に任せる
+  if (!device || !watching || s.pending || sessions.isOff(s) || (s.plain && !choice.has(s))) return; // 端末の確認画面に任せる
   const a = { id: ++askId, tool: h.tool_name, text, key };
   const got = await new Promise((ok) => {
     s.pending = { ...a, done: ok };
@@ -793,9 +829,10 @@ const postRoutes = {
   "/api/take": (c) => (hosts.grab(c.text("host")) ? 204 : 404), // 別の機械の claude を、ほかの機械の中継から移してもらう
   "/api/select": async (c) => {
     const s = aimed(c);
-    if (!s) return 404;
+    if (!s || sessions.isOff(s)) return 404;
     return (await choice.choose(s, c.is("take"))) ? 204 : 409; // 409 は、選んでいる間に機械との接続が切れたときなど
   },
+  "/api/use": (c) => (use(c.text("place"), c.is("on")) ? 204 : 404),
   "/api/watch": (c) => {
     watching = c.is("on");
   },

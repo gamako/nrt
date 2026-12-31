@@ -137,8 +137,14 @@ const running = (pid) => {
     return e.code === "EPERM";
   }
 };
+/** 相手の設定を覚えるときの名前。claude を起動し直しても変わらない、機械とフォルダー */
+export const placeOf = (s) => `${s.host ?? ""}:${s.cwd}`;
 export class Sessions {
   list = new Map();
+  off = new Set(); // nrt で使わない相手（placeOf）
+  isOff(s) {
+    return this.off.has(placeOf(s));
+  }
   skipped = new Map(); // 話せないと分かった登録ファイル → 更新時刻
   constructor(dir, plainDir, { alive = running, plain = readPlain, guard } = {}) {
     Object.assign(this, { dir, plainDir, alive, plain, guard });
@@ -216,8 +222,8 @@ export class Sessions {
     return [...this.list.values()].find((s) => s.pending?.id === id || s.held.has(id)) ?? null;
   }
   /** 画面の一覧。機械と、端末の道具ごとにまとめる。名前はフォルダー名で、同じ名前があれば親のフォルダーも付ける */
-  view(current) {
-    const all = [...this.list.values()],
+  view(current, off = false) {
+    const all = [...this.list.values()].filter((s) => this.isOff(s) === off),
       same = (s) => all.filter((x) => x.host === s.host && basename(x.cwd) === basename(s.cwd)).length > 1;
     const tool = (s) =>
       ({ herdr: "Herdr", "herdr-core": "Herdr Core", rex: "Rex", tmux: "tmux", wrap: "直接" })[s.terminal.kind];
@@ -225,6 +231,7 @@ export class Sessions {
       .sort((a, b) => (a.host ?? "").localeCompare(b.host ?? "") || tool(a).localeCompare(tool(b)))
       .map((s) => ({
         client: s.client,
+        place: placeOf(s),
         host: s.host,
         tool: tool(s),
         name: same(s) ? `${basename(dirname(s.cwd))}/${basename(s.cwd)}` : basename(s.cwd) || s.cwd,

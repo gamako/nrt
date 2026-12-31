@@ -3,6 +3,7 @@ import { $, make } from "./dom.js";
 import { add, clear, rest } from "./log.js";
 import { post } from "./net.js";
 import { loadPast, relay } from "./past.js";
+import { peers } from "./settings.js";
 import { ui } from "./state.js";
 
 /** 道具の印。画像が無ければ頭文字にする。Herdr Core は Herdr と同じ絵なので、「C」を重ねて見分ける */
@@ -32,7 +33,8 @@ function mark(i, tool) {
 const missing = new Set();
 let presses = 0; // 一覧を押した回数。後から押したものがあれば、前の結果は使わない
 /** 一覧を出す。1 つだけで、それを選んでいるなら出さない */
-export function who(items, hosts = [], only = false) {
+export function who(items, hosts = [], only = false, off = []) {
+  peers(items, off);
   const now = items.find((x) => x.current);
   ui.look = only && !!now;
   $("write").hidden = ui.look;
@@ -47,7 +49,9 @@ export function who(items, hosts = [], only = false) {
   $("who").hidden = items.length === 1 && !ui.choosing && !hosts.length;
   if (!items.length && !hosts.length)
     return $("who").replaceChildren(
-      "つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください",
+      off.length
+        ? "使う相手がいません。設定の「相手」で選べます"
+        : "つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください",
     );
   // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
   const byTool = (items) =>
@@ -147,7 +151,7 @@ export async function peek() {
     .catch(() => null);
   if (!all || ui.on) return;
   const { items, hosts } = all;
-  who(items, hosts, all.look);
+  who(items, hosts, all.look, all.off);
   const now = items.find((x) => x.current);
   if (!now) return;
   const fresh = ui.said && (ui.said.client !== now.client || ui.said.n !== now.said);

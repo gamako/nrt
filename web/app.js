@@ -31,7 +31,7 @@ let live; // サーバーからの知らせ
 setInterval(peek, 2000);
 peek();
 const got = {
-  list: (m) => who(m.items, m.hosts, m.look),
+  list: (m) => who(m.items, m.hosts, m.look, m.off),
   away: () => {
     unqueue();
     unsketch();
@@ -55,7 +55,11 @@ const got = {
     for (const c of document.querySelectorAll(".ask")) c.remove();
     add(
       "note",
-      m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました",
+      m.off
+        ? "この相手は、使わないことにしました"
+        : m.cut
+          ? "機械との接続が切れました。つながり次第、この相手に戻ります"
+          : "この Claude Code は終わりました",
     );
   },
   nobody: () => {

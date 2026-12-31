@@ -133,27 +133,46 @@ export class Choice {
     const s = this.current;
     if (!s || this.sessions.has(s)) return false;
     if (cut) this.#lost = { client: s.client, born: s.born, look: this.looking };
+    this.#none({ cut });
+    return true;
+  }
+  /** 使わないことにした相手から離れる */
+  leave(s) {
+    if (this.#choosing === s) {
+      this.#choosing = null;
+      this.#picks++; // 使えると返ってきても、選ばない
+    }
+    if (s !== this.current) return;
+    this.release(s);
+    if (!this.looking) s.leave?.();
+    this.#none({ off: true });
+    this.#remember();
+    this.on.owner(s);
+  }
+  #none(why) {
     this.current = null;
     this.looking = false;
     this.settled = true;
     this.#settling++;
     this.on.clear();
-    this.tell({ type: "gone", cut });
-    return true;
+    this.tell({ type: "gone", ...why });
   }
   /** 増えた相手の中に、接続が切れるまで選んでいたものがあれば、選び直す */
   resume(added) {
     const lost = this.#lost;
-    const back = lost && !this.current && added.find((s) => s.client === lost.client && s.born === lost.born);
+    const back =
+      lost &&
+      !this.current &&
+      added.find((s) => s.client === lost.client && s.born === lost.born && !this.sessions.isOff(s));
     if (back && lost.look) this.select(back, true);
     else if (back && !this.#choosing) this.choose(back); // 返事の前にまた切れたら、覚えておいて次に選び直す
   }
 
   /** 見ているだけのものは覚えない（起動し直したときに、取り返さない） */
   #remember() {
-    const { client, host, born } = this.current;
+    const { client, host, born } = this.current ?? {};
     try {
-      writeFileSync(this.file, this.looking ? "" : client + (host ? "\n" + born : ""), { mode: 0o600 });
+      writeFileSync(this.file, this.looking || !client ? "" : client + (host ? "\n" + born : ""), { mode: 0o600 });
     } catch (e) {
       this.log("current", e.message);
     }
@@ -169,6 +188,6 @@ export class Choice {
     }
     if (born) this.#lost = { client, born }; // 別の機械の相手は、つながってから選ぶ
     const s = this.sessions.get(client);
-    if (s) this.select(s);
+    if (s && !this.sessions.isOff(s)) this.select(s);
   }
 }

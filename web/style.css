@@ -679,6 +679,7 @@ button:focus-visible {
   min-width: 0;
 }
 #pages > .off,
+#apart-row.off,
 #shape[hidden] {
   display: block;
   visibility: hidden;
@@ -687,6 +688,15 @@ button:focus-visible {
   margin-top: 0.5rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--line);
+}
+/* 相手が多くても枠を広げず、中で送る */
+#page-peers {
+  height: 0;
+  min-height: 100%;
+  overflow: auto;
+}
+#peers b {
+  overflow-wrap: anywhere;
 }
 .acts:not([hidden]) {
   display: flex;

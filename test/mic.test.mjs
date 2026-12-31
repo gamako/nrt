@@ -125,6 +125,39 @@ test("声の種類を変えると音が変わり、標準は元の声のまま",
   }
 });
 
+test("相手だけの声を決めて、ほかの相手とは別に変えて、やめられる", async () => {
+  const kept = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v),
+    removeItem: (k) => kept.delete(k),
+  };
+  const v = await import("../web/voices.js");
+  try {
+    v.choose("calm");
+    v.aimAt(":/w/a");
+    v.tune("calm", { pitch: 50 });
+    v.setApart(true); // 今の声から始める
+    assert.deepEqual([v.isApart(), v.chosen(), v.how("calm").pitch], [true, "calm", -12]);
+    v.choose("male");
+    v.tune("male", { pitch: 200 / 2 / 2 });
+    v.aimAt("far:/w/a"); // 同じフォルダーでも、機械が違えば別
+    assert.deepEqual([v.isApart(), v.chosen(), v.how("male").pitch], [false, "calm", 0]);
+    assert.equal(v.how("calm").pitch, -12); // 全員の声の、保存していない分は残る
+    v.aimAt(":/w/a");
+    assert.deepEqual([v.chosen(), v.how("male").pitch], ["male", -12]);
+    v.setApart(false);
+    assert.deepEqual([v.isApart(), v.chosen()], [false, "calm"]);
+    for (const bad of ["{", "3", '{":/w/a":3}', '{":/w/a":{"voice":3}}']) {
+      kept.set("places", bad);
+      assert.equal(v.chosen(), "calm");
+      v.how("calm");
+    }
+  } finally {
+    v.aimAt("");
+    delete globalThis.localStorage;
+  }
+});
 test("つまみで変えた声を、保存して、戻して、消せる。壊れた値は直す", async () => {
   const kept = new Map();
   globalThis.localStorage = {

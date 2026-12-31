@@ -1,6 +1,21 @@
 // 設定の「読み上げの声」。声を選び、つまみで変え、名前を付けて保存する
 import { $ } from "./dom.js";
-import { DIALS, isOwn, isTuned, nameFor, now, remove, save, tune, untune, voices } from "./voices.js";
+import {
+  aimAt,
+  choose,
+  chosen,
+  DIALS,
+  isApart,
+  isOwn,
+  isTuned,
+  nameFor,
+  now,
+  remove,
+  save,
+  setApart,
+  tune,
+  voices,
+} from "./voices.js";
 
 let extra = []; // kome-tts のほかの声（VOICEVOX）
 let changed = () => {}; // 選んだとき・値を変えたとき
@@ -32,8 +47,7 @@ function naming(on) {
   $("acts").hidden = on;
 }
 function pick(want) {
-  localStorage.setItem("voice", want);
-  untune();
+  choose(want);
   fill(want);
   changed();
 }
@@ -59,6 +73,12 @@ export function startVoices(onchange) {
     dials.set(key, { input, out });
   }
   $("voice").onchange = () => pick(id());
+  $("apart").onchange = () => {
+    const before = JSON.stringify(now(id()));
+    setApart($("apart").checked);
+    fill(chosen());
+    if (JSON.stringify(now(id())) !== before) changed();
+  };
   $("base").onchange = () => turn({ base: $("base").value });
   $("back").onclick = () => pick(id());
   $("save").onclick = () => {
@@ -70,7 +90,7 @@ export function startVoices(onchange) {
     const name = $("voice-name").value.trim();
     if (!name) return $("voice-name").focus();
     const made = save(id(), name);
-    localStorage.setItem("voice", made);
+    choose(made);
     fill(made);
   };
   $("name-ok").onclick = done;
@@ -89,15 +109,27 @@ export function startVoices(onchange) {
     pick("kome");
   };
   $("drop").onblur = () => ($("drop").textContent = "消す");
-  fill(localStorage.getItem("voice") ?? "kome");
+  fill(chosen());
   changed = onchange;
+}
+/** 話す相手が替わった。その相手の声に切り替える。替わっていなければ false */
+let aimed = "";
+export function aimVoice(peer) {
+  const place = peer?.place ?? "";
+  if (place === aimed) return false;
+  aimAt((aimed = place));
+  $("apart-row").classList.toggle("off", !place);
+  $("apart-name").textContent = peer?.name ?? "";
+  $("apart").checked = isApart();
+  fill(chosen());
+  return true;
 }
 /** VOICEVOX が使えなかったとき。選んだことは覚えておき、次に動いていたら使う */
 export const useKome = () => fill("kome");
 /** VOICEVOX が動いていれば足す。前に選んでいたら、選び直して true */
 export function addVoicevox() {
   extra = [["VOICEVOX:ずんだもん", "voicevox"]];
-  const was = localStorage.getItem("voice") === "voicevox";
+  const was = chosen() === "voicevox";
   fill(was ? "voicevox" : id());
   return was;
 }
