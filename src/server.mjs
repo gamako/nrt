@@ -449,7 +449,7 @@ async function submit(s, text, spoken) {
   }
 }
 const free = (s) => {
-  if (sessions.isOff(s)) throw new Error("使わないことにした相手です");
+  if (sessions.isOff(s)) throw new Error("一覧から外した相手です");
   if (choice.barred(s)) throw new Error("ほかの画面で使っています");
 };
 /** 作業中に渡した言葉はキューで待つ。それをすぐ渡すキー（chat:sendNow）を押す。
