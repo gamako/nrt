@@ -51,9 +51,25 @@ for (const x of document.querySelectorAll("[name=careful],[name=judge]"))
     showHow();
     tellCareful();
   };
+/** 設定のタブ。最後に見ていたほうを開く */
+const TABS = ["hear", "voice"];
+const showTab = (name) => {
+  for (const t of TABS) {
+    $("tab-" + t).ariaSelected = String(t === name);
+    $("page-" + t).classList.toggle("off", t !== name);
+  }
+};
+for (const t of TABS)
+  $("tab-" + t).onclick = () => {
+    localStorage.setItem("tab", t);
+    showTab(t);
+  };
 $("gear").onclick = () => {
   showHow();
+  const tab = localStorage.getItem("tab") === "voice" ? "voice" : "hear";
+  showTab(tab);
   $("settings").showModal();
+  $("tab-" + tab).focus();
 };
 for (const d of document.querySelectorAll("dialog"))
   d.addEventListener("click", (e) => {

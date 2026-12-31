@@ -645,6 +645,37 @@ button:focus-visible {
   border-radius: 0.4rem;
   padding: 0 0.2rem;
 }
+#tabs {
+  display: flex;
+  gap: 1.2rem;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.9rem;
+}
+#tabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 0 0.1rem 0.3rem;
+  color: var(--dim);
+}
+#tabs [aria-selected="true"] {
+  color: inherit;
+  border-bottom-color: currentColor;
+}
+/* 重ねて置き、切り替えても、つまみが出ても、枠の大きさを変えない */
+#pages {
+  display: grid;
+}
+#pages > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+#pages > .off,
+#shape[hidden] {
+  display: block;
+  visibility: hidden;
+}
 #voice-row {
   display: flex;
   gap: 0.6rem;
