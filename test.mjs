@@ -274,3 +274,25 @@ test("配るファイルの一覧に、読み込むファイルがすべて入�
   for (const f of ["server.mjs", "relay.mjs", "wrap.mjs"]) visit(f);
   assert.ok(seen.size > 8);
 });
+
+test("VOICEVOX の声は 1 文ずつ作り、作っている間に捨てたら鳴らさない", async () => {
+  const { Talk } = await import("./talk.mjs");
+  const told = [];
+  let made;
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const voicevox = { make: (text) => new Promise((ok) => (made = () => ok(Buffer.from(text)))) };
+  const talk = new Talk({ tell: (m) => told.push(m), busy: () => false, fail() {}, log() {}, voicevox, speed: 1, yomi: "/無い" });
+  talk.maker = "voicevox";
+  const put = (text) => talk.push({ id: talk.number(text), text });
+  put("一つ目。");
+  put("二つ目。");
+  await wait(80);
+  made();
+  await wait(80);
+  assert.deepEqual(told.map((m) => [m.type, m.text]), [["say", "一つ目。"]]);
+  assert.equal(talk.audios.get(told[0].id).toString(), "一つ目。");
+  talk.drop();
+  made();
+  await wait(80);
+  assert.deepEqual(told.at(-1), { type: "cut", ids: [told[0].id + 1] });
+});

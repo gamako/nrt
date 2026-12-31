@@ -18,6 +18,7 @@
     "speech.mjs",
     "gateway.mjs",
     "pastes.mjs",
+    "talk.mjs",
     "wire.mjs",
     "hear.mjs",
     "hear.swift",

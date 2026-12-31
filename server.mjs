@@ -16,8 +16,6 @@ import {
   isNow,
   isStop,
   operation,
-  read,
-  readings,
   shown,
   typed,
   unspoken,
@@ -30,6 +28,7 @@ import { Far, sweep } from "./far.mjs";
 import { Gateway, whyNotHeard } from "./gateway.mjs";
 import { Pastes } from "./pastes.mjs";
 import { Speech } from "./speech.mjs";
+import { Talk, Voicevox } from "./talk.mjs";
 import { holder, lines, send } from "./wire.mjs";
 import { MacEar, canHear } from "./hear.mjs";
 
@@ -45,9 +44,12 @@ const apiKey = () => {
     return "";
   }
 };
-const voicevox = process.env.NRT_VOICEVOX_URL || "http://127.0.0.1:50021";
-const speaker = process.env.NRT_SPEAKER || "3",
-  speed = Number(process.env.NRT_SPEED || 1.3);
+const speed = Number(process.env.NRT_SPEED || 1.3);
+const voicevox = new Voicevox({
+  url: process.env.NRT_VOICEVOX_URL || "http://127.0.0.1:50021",
+  speaker: process.env.NRT_SPEAKER || "3",
+  speed,
+});
 const dailyUsd = Number(process.env.NRT_DAILY_USD || 1);
 const log = (...x) => console.log(new Date().toISOString(), ...x);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -75,22 +77,6 @@ async function judge(text, s) {
   if (byShape || !apiKey()) return judgeByShape(text);
   return gateway.judge(text, s.lastReply, s.session);
 }
-async function voiceOf(text) {
-  const post = async (path, body) => {
-    const r = await fetch(voicevox + path, {
-      method: "POST",
-      body,
-      headers: { "content-type": "application/json", connection: "close" },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!r.ok) throw new Error("voicevox " + r.status);
-    return r;
-  };
-  const q = await (await post(`/audio_query?speaker=${speaker}&text=${encodeURIComponent(text)}`)).json();
-  q.speedScale = speed;
-  return Buffer.from(await (await post(`/synthesis?speaker=${speaker}`, JSON.stringify(q))).arrayBuffer());
-}
-
 // ---- 端末（最後につないだ 1 台だけ）
 let device = null;
 let turn = 0; // 画面がつながるたびに変わる番号。前の画面から遅れて届いた、読み上げの知らせを捨てるため
@@ -191,9 +177,7 @@ function remember() {
 function lose() {
   release(current);
   looking = true;
-  epoch++;
-  queue = [];
-  making = null;
+  talk.clear();
   remember();
   tell({ type: "away" });
   tellList();
@@ -223,9 +207,7 @@ function select(s, look = false) {
   tellOwner(s);
   s.unread = s.missed = false;
   remember();
-  epoch++;
-  queue = [];
-  making = null; // 前の相手の読み残しは捨てる
+  talk.clear(); // 前の相手の読み残しは捨てる
   settle({ type: "switch", client: s.client });
 }
 /** 普段どおり起動したものの許可の確認は、画面で選んでいる間だけ受ける。離れたら、端末の確認画面に任せる */
@@ -269,9 +251,7 @@ function changed(added, removed, cut = false) {
     looking = false;
     settled = true;
     settling++;
-    epoch++;
-    queue = [];
-    making = null;
+    talk.clear();
     tell({ type: "gone", cut });
     tellPastes();
     tellLine();
@@ -415,32 +395,21 @@ async function hookAll(h, client, onClose) {
 setInterval(rescan, 2000);
 
 // ---- 読み上げ
-let queue = [],
-  epoch = 0,
-  speaking = 0,
-  making = null,
-  audioId = Date.now();
-let holdUntil = 0; // 物音で止めた文を、画面が頼み直すまで、後の文を待たせる
-const audios = new Map(),
-  texts = new Map();
+let speaking = 0;
 const isSpeaking = () => speaking && Date.now() - speaking < 60000;
-let maker = "kome"; // 声を作るところ。kome はブラウザの中、voicevox はこの機械の VOICEVOX
-const hasVoicevox = () =>
-  fetch(voicevox + "/version", { signal: AbortSignal.timeout(1500) }).then(
-    (r) => r.ok,
-    () => false,
-  );
+/** 利用者の話が続いているか。息つぎの間や、渡す前の言葉があるときも含む。この間は読み上げを待たせる */
+const talking = () => isSpeaking() || hearing || segments.length > 0 || words !== "";
+const talk = new Talk({
+  tell,
+  busy: () => talking(),
+  fail,
+  log,
+  voicevox,
+  speed,
+  yomi: process.env.NRT_YOMI || homedir() + "/.config/nrt/yomi.txt",
+});
 let watching = true; // 画面を見ているか、マイクが入っているか。違えば、許可の確認は端末だけに任せる
 let quiet = false; // 読み上げを止めているか。画面のボタンで変わる
-/** 読みの辞書。Claude や利用者が書き足したら、次の文から効くように、毎回読む */
-const yomi = () => {
-  try {
-    return readings(readFileSync(process.env.NRT_YOMI || homedir() + "/.config/nrt/yomi.txt", "utf8"));
-  } catch (e) {
-    if (e.code !== "ENOENT") log("yomi", e.message);
-    return new Map();
-  }
-};
 const seen = (s, text) => {
   if (text.trim()) s.screen.push({ time: Date.now(), text });
   if (s.screen.length > 300) s.screen.shift();
@@ -465,51 +434,12 @@ const say = (s, ...items) => {
       tell({ type: "show", text: x.show, code: x.code, main: x.main });
       continue;
     }
-    texts.set(++audioId, raw);
-    if (texts.size > 1000) texts.delete(texts.keys().next().value);
-    tell({ type: "text", id: audioId, text: x });
-    if (s.silent) tell({ type: "cut", ids: [audioId] });
-    else queue.push({ id: audioId, text: raw });
+    const id = talk.number(raw);
+    tell({ type: "text", id, text: x });
+    if (s.silent) tell({ type: "cut", ids: [id] });
+    else talk.push({ id, text: raw });
   }
 };
-/** 利用者の話が続いているか。息つぎの間や、渡す前の言葉があるときも含む。この間は読み上げを待たせる */
-const talking = () => isSpeaking() || hearing || segments.length > 0 || words !== "";
-/** 読み残しを捨てて、どれを捨てたかを画面に知らせる（「続きを読む」で読み直せる） */
-function drop() {
-  const ids = [...(making ? [making] : []), ...queue.map((q) => q.id)];
-  epoch++;
-  queue = [];
-  making = null;
-  if (ids.length) tell({ type: "cut", ids });
-}
-(async () => {
-  for (;;) {
-    if (!queue.length || talking() || Date.now() < holdUntil) {
-      await sleep(30);
-      continue;
-    }
-    const { id, text: raw } = queue.shift(),
-      mine = epoch,
-      text = read(raw, yomi());
-    if (maker === "kome") {
-      tell({ type: "say", id, text, speed });
-      continue;
-    }
-    making = id;
-    try {
-      const bytes = await voiceOf(text);
-      while (mine === epoch && talking()) await sleep(30);
-      if (mine !== epoch) continue;
-      audios.set(id, bytes);
-      if (audios.size > 40) audios.delete(audios.keys().next().value);
-      tell({ type: "say", id, text });
-    } catch (e) {
-      fail("声にできませんでした", e);
-    }
-    if (mine === epoch) making = null;
-  }
-})();
-
 // ---- 画面に貼った画像と文章。ファイルに置き、次に渡す言葉に場所を付ける
 const pastes = new Pastes(process.env.NRT_PASTES || homedir() + "/.cache/nrt/pastes", log);
 const tellLine = () => tell({ type: "line", text: current?.line ?? "" }); // ステータスライン（nrt line が送る）
@@ -546,7 +476,7 @@ async function submit(s, text, spoken) {
     if (!sessions.has(s)) throw new Error("相手の Claude Code が終わっています");
     free(s);
     if (spoken && isStop(text)) {
-      if (s === current) drop();
+      if (s === current) talk.drop();
       await terminal.keys(() => free(s), "esc");
       tellTo(s, { type: "sent", text: "（止めました）" });
       return;
@@ -733,14 +663,14 @@ async function flush() {
       if (!text) {
         // 通知音などの物音だった。話の途中でなければ、止めた文を読み直させる
         if (!words && !segments.length && !isSpeaking() && s === current) {
-          holdUntil = Date.now() + 700;
+          talk.holdUntil = Date.now() + 700;
           tell({ type: "noise" });
         }
         continue;
       }
       if (when.brief && s === current) {
         tell({ type: "hush" });
-        drop();
+        talk.drop();
       }
       if (s.pending) {
         const a = answer(text) ?? (isStop(text) ? "deny" : null);
@@ -814,8 +744,8 @@ async function press(id, allow) {
   }
   const a = s.held.get(id);
   s.held.delete(id);
-  const talk = s.session,
-    same = () => s.session === talk; // 待っている間に会話が変わったら、許可もカードも戻さない
+  const before = s.session,
+    same = () => s.session === before; // 待っている間に会話が変わったら、許可もカードも戻さない
   if (allow) {
     s.approved.set(a.key, Date.now() + 600e3);
     const ok = await enter(
@@ -1200,7 +1130,7 @@ async function serve(req, res) {
       if (url.pathname === "/api/voices")
         return res
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-          .end(JSON.stringify({ voicevox: await hasVoicevox(), mac: canHear() }));
+          .end(JSON.stringify({ voicevox: await voicevox.up(), mac: canHear() }));
       if (url.pathname === "/api/list") {
         rescan();
         return res
@@ -1219,7 +1149,7 @@ async function serve(req, res) {
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
           .end(JSON.stringify(gateway.spend(current?.session)));
       if (url.pathname === "/api/audio") {
-        const b = audios.get(Number(url.searchParams.get("id")));
+        const b = talk.audios.get(Number(url.searchParams.get("id")));
         return b ? res.writeHead(200, { "content-type": "audio/wav" }).end(b) : end(404);
       }
       if (url.pathname === "/api/image") {
@@ -1241,7 +1171,7 @@ async function serve(req, res) {
         device = res;
         watching = true;
         speaking = 0;
-        queue = [];
+        talk.queue = [];
         log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
         settle(
@@ -1257,7 +1187,7 @@ async function serve(req, res) {
             speech.cut();
             turn++;
             device = null;
-            queue = [];
+            talk.queue = [];
             speaking = 0;
             forgetWords();
             log("device off");
@@ -1295,27 +1225,26 @@ async function serve(req, res) {
       // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
       const brief = url.searchParams.has("brief"); // 読み上げ中の短い音。通知音かもしれないので、言葉が聞き取れるまで読み上げを止めない
       if (!brief) {
-        if (!talking()) drop();
+        if (!talking()) talk.drop();
         speaking = Date.now();
       }
       uttering.set(url.searchParams.get("u"), {
         brief,
         from: Date.now(),
         s: aimed && !barred(aimed) ? aimed : null,
-        reading: shown(texts.get(Number(url.searchParams.get("reading"))) ?? ""),
+        reading: shown(talk.texts.get(Number(url.searchParams.get("reading"))) ?? ""),
       });
       return end(204);
     }
     if (url.pathname === "/api/read") {
       const items = JSON.parse(await body(req, 1e5))
-        .map((id) => ({ id, text: texts.get(id) }))
+        .map((id) => ({ id, text: talk.texts.get(id) }))
         .filter((x) => x.text);
       if (looking) return end(409);
       current?.hushed.clear();
       if (url.searchParams.has("first")) {
-        queue.unshift(...items);
-        holdUntil = 0;
-      } else queue.push(...items);
+        talk.unshift(...items);
+      } else talk.push(...items);
       return end(items.length ? 204 : 404);
     }
     if (url.pathname === "/api/attach") {
@@ -1338,8 +1267,8 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/voice") {
       const want = url.searchParams.get("name");
-      if (want !== "kome" && !(want === "voicevox" && (await hasVoicevox()))) return end(409);
-      maker = want;
+      if (want !== "kome" && !(want === "voicevox" && (await voicevox.up()))) return end(409);
+      talk.maker = want;
       return end(204);
     }
     if (url.pathname === "/api/watch") {
@@ -1362,23 +1291,21 @@ async function serve(req, res) {
     if (url.pathname === "/api/hush") {
       // 今の返事だけ、読み上げをやめる。まだ書いている途中なら、その続きも読まない
       if (current) for (const id of current.readers.keys()) current.hushed.add(id);
-      drop();
+      talk.drop();
       tell({ type: "hushed" });
       return end(204);
     }
     if (url.pathname === "/api/quiet") {
       quiet = url.searchParams.get("on") === "1";
       if (quiet) {
-        epoch++;
-        queue = [];
-        making = null;
+        talk.clear();
       } // 読み残しは捨てる。画面では読めるので cut は知らせない
       return end(204);
     }
     if (url.pathname === "/api/type") {
       const text = (await body(req, 1e6)).toString("utf8");
       if (!sessions.has(aimed)) return end(409);
-      if (aimed === current) drop();
+      if (aimed === current) talk.drop();
       return end((await submit(aimed, text)) ? 204 : 502);
     }
     if (url.pathname === "/api/now") {
@@ -1405,7 +1332,7 @@ async function serve(req, res) {
       // 画面から。再生の予約・終わり・中断
       const m = JSON.parse(await body(req, 1e5));
       if (m.turn !== turn) return end(204);
-      if (m.t === "made") speech.ready(m.play, m.id, audios.get(m.id)); // サーバーで作った声
+      if (m.t === "made") speech.ready(m.play, m.id, talk.audios.get(m.id)); // サーバーで作った声
       if (m.t === "scheduled") speech.scheduled(m.play, m.id, m.at);
       if (m.t === "ended") speech.ended(m.play);
       if (m.t === "cut") speech.cut(m.plays ?? [], m.at);
