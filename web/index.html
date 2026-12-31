@@ -24,7 +24,8 @@
     </div>
     <footer>
       <div id="tray" hidden></div>
-      <form id="write">
+      <!-- 部品を読み込む前に押されても、ページを読み直して入力を消さないように -->
+      <form id="write" onsubmit="return false;">
         <button
           id="file"
           type="button"
