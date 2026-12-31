@@ -10,7 +10,9 @@ if [ "${1:-}" = register ]; then
     (
         umask 077; mkdir -p "$dir" && {
             echo "cwd=$PWD"
-            echo "born=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$PPID" | sed 's/^ *//; s/ *$//')"
+            # 起動した時刻。src/terminals.mjs と同じ形にする
+            if [ -r "/proc/$PPID/stat" ]; then echo "born=$(cat /proc/sys/kernel/random/boot_id):$(sed 's/.*) //' "/proc/$PPID/stat" | cut -d ' ' -f 20)"
+            else echo "born=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$PPID" | sed 's/^ *//; s/ *$//')"; fi
             printf '%s' "$in" | grep -o '"transcript_path":"[^"]*"' | head -n 1 | sed 's/^"transcript_path":"/transcript=/; s/"$//'
             env | grep -E '^(PATH|HOME|USER|SHELL|LANG|LC_ALL|TMPDIR|XDG_[A-Z_]+|NRT_HC|TMUX[A-Z_]*|(HERDR|HC|REX)_[A-Z_]+)='
         } >"$dir/.$PPID.new" && mv "$dir/.$PPID.new" "$dir/$PPID"

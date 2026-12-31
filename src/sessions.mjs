@@ -38,7 +38,9 @@ export class Session extends State {
     Object.assign(this, { client, cwd, pid, file, plain, transcript, env });
     // 登録したときと起動時刻が違えば、番号が使い回された別のプロセス
     this.born = bornAtSync(pid);
-    if (!this.born || (born && born !== this.born)) throw new Error("gone");
+    // 時刻の形（空白が入る）なら、前の版のプラグインが書いたもの
+    if (!this.born || (born && born !== (born.includes(" ") ? bornAtSync(pid, true) : this.born)))
+      throw new Error("gone");
     const [kind, ...place] = terminal.split(" ");
     this.terminal = open(
       { kind, id: place.join(" ") },

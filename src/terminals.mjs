@@ -1,7 +1,7 @@
 // Claude Code が動いている端末へ、文字とキーを送る。端末の道具（herdr・Herdr Core・Rex・tmux）の違いは、ここだけに置く。
 // 道具を足すときは KINDS に 1 つ足す。どの道具の中でもないときは、wrap.mjs を挟んで直接差し込む（wrap）
 import { execFile, execFileSync } from "node:child_process";
-import { renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 
@@ -42,15 +42,28 @@ export const terminalEnv = (env) =>
   );
 let buffers = 0; // tmux の貼り付けの置き場所は共有なので、送るたびに別の名前にする
 /** プロセスが始まった時刻。番号が使い回されても見分けられる。いなければ空 */
-const born = (pid) => [
+const byPs = (pid) => [
   "ps",
   ["-o", "lstart=", "-p", String(pid)],
   { env: { PATH: process.env.PATH, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" },
 ];
-export const bornAt = (pid) => new Promise((ok) => execFile(...born(pid), (e, out) => ok(e ? "" : out.trim())));
-export const bornAtSync = (pid) => {
+/** Linux では、起動してからの長さで表す。ps の時刻は、時計を合わせ直すとずれる（WSL では数分で変わる）。plugin/hook.sh と同じ形 */
+function byBoot(pid) {
   try {
-    return execFileSync(...born(pid)).trim();
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8"),
+      boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    return `${boot}:${stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]}`; // 名前には空白や括弧が入りうる
+  } catch {
+    return "";
+  }
+}
+const linux = process.platform === "linux";
+export const bornAt = async (pid) =>
+  linux ? byBoot(pid) : new Promise((ok) => execFile(...byPs(pid), (e, out) => ok(e ? "" : out.trim())));
+export const bornAtSync = (pid, old = !linux) => {
+  if (!old) return byBoot(pid);
+  try {
+    return execFileSync(...byPs(pid)).trim();
   } catch {
     return "";
   }
