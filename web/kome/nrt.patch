@@ -1,0 +1,38 @@
+--- a/standalone/wasm/src/lib.rs
++++ b/standalone/wasm/src/lib.rs
+@@ -1,5 +1,5 @@
+ //! The voice alone: a reading with its accents goes in, sound comes out. Texts are UTF-8 in buffers from `alloc`.
+-use chibi_mini::{accent::polite, sentences, unpack, utter, voice::{Say, Voice}};
++use chibi_mini::{accent::polite, faster, louder, sentences, unpack, utter, voice::{Say, Voice}};
+ use chibi_yomi::words::Words;
+ use std::cell::RefCell;
+ use unicode_normalization::UnicodeNormalization;
+@@ -44,14 +44,25 @@
+ /// Takes "sentence\nreading"; the reading is kana with ' where the pitch falls, / between phrases and _ for pauses.
+ /// Gives the number of samples (24 kHz) at `sound()`; the answer is the reading in use, or what went wrong.
+ #[no_mangle]
+-pub extern "C" fn say(p: *mut u8, n: usize, speed: f32) -> usize {
++pub extern "C" fn say(p: *mut u8, n: usize, speed: f32) -> usize { say_as(p, n, speed, 0.0, 1.0, 0.0, 1.0, 0.0) }
++
++/// `say` with everything that can be set, as in web/src/lib.rs (added for nrt): pitch and timbre in semitones, the others 1 as the
++/// voice is; accent 0 is flat; whisper from 0 to 1.
++#[no_mangle]
++pub extern "C" fn say_as(p: *mut u8, n: usize, speed: f32, pitch: f32, accent: f32, timbre: f32, volume: f32, whisper: f32) -> usize {
+     let t = text(p, n);
+     let (s, y) = t.split_once('\n').unwrap_or_default();
+     let y = polite(y);
++    // the size of the mouth: spoken lower and slower by as much, then played faster
++    let how = Say { speed: speed / 2f32.powf(timbre / 12.0), shift: pitch - timbre, range: accent, whisper, ..Say::default() };
+     APP.with(|a| {
+         let a = &mut *a.borrow_mut();
+-        let got = a.voice.as_ref().ok_or("no voice".to_string()).and_then(|v| utter(v, &s.nfkc().collect::<String>(), &y, &[], &Say { speed, ..Say::default() }));
+-        (a.pcm, a.out) = match got { Ok(pcm) => (pcm, y.into_bytes()), Err(e) => (vec![], e.into_bytes()) };
++        let got = a.voice.as_ref().ok_or("no voice".to_string()).and_then(|v| utter(v, &s.nfkc().collect::<String>(), &y, &[], &how));
++        (a.pcm, a.out) = match got { Ok(mut pcm) => {
++            if timbre != 0.0 && !pcm.is_empty() { pcm = faster(&pcm, 2f64.powf(timbre as f64 / 12.0)) }
++            if volume != 1.0 { louder(&mut pcm, volume) }
++            (pcm, y.into_bytes())
++        } Err(e) => (vec![], e.into_bytes()) };
+         a.pcm.len()
+     })
+ }

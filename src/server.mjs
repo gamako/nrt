@@ -759,7 +759,7 @@ const getRoutes = {
     const b = await rexImage();
     return b ? c.send("image/png", b, { "cache-control": "max-age=86400" }) : 404;
   },
-  "/api/voices": async (c) => c.json({ voicevox: await voicevox.up(), mac: canHear() }),
+  "/api/voices": async (c) => c.json({ voicevox: await voicevox.up(), mac: canHear(), speed }),
   "/api/list": (c) => {
     rescan();
     c.json(listing());
@@ -871,7 +871,9 @@ const postRoutes = {
   "/api/voice": async (c) => {
     const want = c.text("name");
     if (want !== "kome" && !(want === "voicevox" && (await voicevox.up()))) return 409;
+    const pace = Number(c.text("speed"));
     talk.maker = want;
+    talk.speed = voicevox.speed = pace >= 0.5 && pace <= 3 ? pace : speed; // 画面で選んでいなければ、起動したときの速さ
   },
   "/api/hush": () => {
     // 今の返事だけ、読み上げをやめる。まだ書いている途中なら、その続きも読まない

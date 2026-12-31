@@ -44,7 +44,7 @@ export async function setQuiet(want) {
     }
     spans.clear();
     hush();
-  } else if ($("voice").value === "kome") kome();
+  } else if ($("voice").value !== "voicevox") kome();
 }
 $("quiet").onclick = () => {
   localStorage.setItem("quiet", ui.quiet ? "0" : "1");

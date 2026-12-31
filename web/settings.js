@@ -2,7 +2,9 @@
 import { $ } from "./dom.js";
 import { add } from "./log.js";
 import { post } from "./net.js";
+import { sample } from "./play.js";
 import { ui } from "./state.js";
+import { STYLES } from "./voices.js";
 
 const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
 export function showSpend(m) {
@@ -11,12 +13,13 @@ export function showSpend(m) {
 }
 /** 声を選ぶ。VOICEVOX は、この機械で動いているときだけ出す */
 export async function setVoice() {
-  const v = $("voice").value,
-    r = ui.on ? await post("/api/voice?name=" + v) : { ok: true };
+  const v = $("voice").value === "voicevox" ? "voicevox" : "kome",
+    speed = "&speed=" + (localStorage.getItem("speed") ?? ""), // 選んでいなければ、サーバーの速さのまま
+    r = ui.on ? await post(`/api/voice?name=${v}${speed}`) : { ok: true };
   if (r && !r.ok) {
     add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。");
     $("voice").value = "kome";
-    post("/api/voice?name=kome");
+    post("/api/voice?name=kome" + speed);
   }
 }
 const how = () => (ui.keyed ? (localStorage.getItem("careful") ?? "0") : "mac"),
@@ -59,15 +62,28 @@ for (const d of document.querySelectorAll("dialog"))
 $("voice").onchange = () => {
   localStorage.setItem("voice", $("voice").value);
   setVoice();
+  trySound();
 };
-$("voice").disabled = true;
+const showSpeed = () => ($("speed-now").textContent = Number($("speed").value).toFixed(1) + " 倍");
+$("speed").oninput = showSpeed;
+$("speed").onchange = () => {
+  localStorage.setItem("speed", $("speed").value);
+  setVoice();
+  trySound();
+};
+/** 選んだ声を鳴らす。VOICEVOX の声は、この画面では作れないので鳴らさない */
+const trySound = () => {
+  if ($("voice").value !== "voicevox") sample(Number($("speed").value)).catch(() => {});
+};
+if (STYLES[localStorage.getItem("voice")]) $("voice").value = localStorage.getItem("voice");
 fetch("/api/voices")
   .then((r) => r.json())
   .then((v) => {
     $("on-mac").hidden = !v.mac && how() !== "mac";
+    $("speed").value = localStorage.getItem("speed") ?? v.speed;
+    showSpeed();
     if (!v.voicevox) return;
     $("voice").add(new Option("VOICEVOX:ずんだもん", "voicevox"));
-    $("voice").disabled = false;
     if (localStorage.getItem("voice") === "voicevox") {
       $("voice").value = "voicevox";
       if (ui.on) setVoice();

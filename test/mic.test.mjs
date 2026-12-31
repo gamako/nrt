@@ -105,3 +105,17 @@ test("読み上げ中の短い音は、止めずに聞き取りへ回す。音�
   m.hear(quiet(1));
   assert.deepEqual(m.marks().slice(3), ["maybe", "start", "end"]); // 読み上げが終わったら、待たずに始める
 });
+
+test("声の種類を変えると音が変わり、標準は元の声のまま", async () => {
+  const { STYLES } = await import("../web/voices.js"),
+    text = "直しました。",
+    loud = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length),
+    plain = kome.say(text, { speed: 1.3 }).pcm;
+  assert.deepEqual(kome.say(text, { ...STYLES.kome, speed: 1.3 }).pcm, plain);
+  for (const name of ["calm", "child", "whisper"]) {
+    const { pcm } = kome.say(text, { ...STYLES[name], speed: 1.3 });
+    assert.ok(pcm.every(Number.isFinite) && loud(pcm) > 0.005, name);
+    assert.ok(Math.abs(pcm.length / plain.length - 1) < 0.1, name + " の長さ"); // 速さは変えない
+    assert.notDeepEqual(pcm.slice(0, 9000), plain.slice(0, 9000));
+  }
+});

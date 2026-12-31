@@ -5,6 +5,7 @@ import { add, far, follow, rest } from "./log.js";
 import { post } from "./net.js";
 import { ELSEWHERE } from "./send.js";
 import { ui } from "./state.js";
+import { STYLES } from "./voices.js";
 import { heardAt, opening, sounding, tellCut, tellSpeech, wav } from "./tell.js";
 
 let round = 0; // 割り込まれるたびに変わる
@@ -149,14 +150,14 @@ export function kome(text, speed) {
   return text == null
     ? null
     : new Promise((ok, no) => {
-        jobs.push({ id: ++jobId, text, speed, ok, no });
+        jobs.push({ id: ++jobId, text, how: { ...STYLES[$("voice").value], speed }, ok, no });
         next();
       });
 }
 function next() {
   if (making || !jobs.length) return;
   making = jobs.shift();
-  worker.postMessage({ id: making.id, text: making.text, speed: making.speed });
+  worker.postMessage({ id: making.id, text: making.text, how: making.how });
 }
 const samples = ({ pcm, rate }) => {
   if (!pcm.length) return null;
@@ -164,6 +165,26 @@ const samples = ({ pcm, rate }) => {
   b.copyToChannel(pcm, 0);
   return b;
 };
+/** 設定で選んだ声を、短い文で聞いてみる。読み上げている間は、そちらの声が次の文から変わるので鳴らさない */
+let trying = 0;
+export async function sample(speed) {
+  const mine = ++trying,
+    now = round,
+    got = await kome("こんにちは。この声で、返事を読みます。", speed);
+  await audio();
+  if (mine !== trying || now !== round || ui.waiting.length || ui.talking) return;
+  for (const n of ui.nodes) n.stop(); // 前に試した声
+  const n = ui.ctx.createBufferSource();
+  n.buffer = samples(got);
+  n.connect(out());
+  n.start();
+  ui.nodes.push(n);
+  playing();
+  n.onended = () => {
+    ui.nodes = ui.nodes.filter((x) => x !== n);
+    playing();
+  };
+}
 export function play(id, span, own) {
   const mine = round,
     bytes = own

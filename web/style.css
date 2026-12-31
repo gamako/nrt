@@ -643,11 +643,14 @@ button:focus-visible {
   border-radius: 0.4rem;
   padding: 0 0.2rem;
 }
-#voice:disabled {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  opacity: 1;
+#pace input {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+}
+#speed-now {
+  width: 3.5em;
+  text-align: right;
 }
 #spend {
   font-size: inherit;

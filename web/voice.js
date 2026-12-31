@@ -1,18 +1,23 @@
 // kome-tts で声を作る。画面が固まらないように別スレッドで動かす
-import { load } from "/kome/index.js";
-const ready = fetch("/kome/voice.lzma").then(async (r) => {
+// ?2 は、直した版。ブラウザは 1 日覚えるので、直したら番号を変える
+import { load } from "/kome/index.js?2";
+const file = async (path) => {
+  const r = await fetch(path);
   if (!r.ok) throw new Error("声のデータ " + r.status);
-  return load({ voice: new Uint8Array(await r.arrayBuffer()) });
-});
+  return new Uint8Array(await r.arrayBuffer());
+};
+const ready = Promise.all([file("/kome/voice.lzma"), file("/kome/kome.wasm?2")]).then(([voice, wasm]) =>
+  load({ voice, wasm }),
+);
 ready.catch(() => {}); // 失敗は、読むときに知らせる
-onmessage = async ({ data: { id, text, speed } }) => {
+onmessage = async ({ data: { id, text, how } }) => {
   try {
     const kome = await ready,
       parts = [];
     let bad;
     for (const s of kome.sentences(text))
       try {
-        parts.push(kome.say(s, { speed }).pcm);
+        parts.push(kome.say(s, how).pcm);
       } catch (e) {
         bad = e;
       } // 記号だけの文など
