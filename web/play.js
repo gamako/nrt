@@ -56,11 +56,12 @@ export function cut(list) {
   list[0].parentNode.append(b);
   follow();
 }
+let trial = null; // 設定で試しに鳴らしている声
 export function playing() {
   showStop();
-  ui.ear?.postMessage({ playing: ui.nodes.length > 0 });
+  ui.ear?.postMessage({ playing: ui.nodes.length > 0 || !!trial });
   if (document.body.dataset.state !== "hear") rest();
-  if (ui.muted && !ui.nodes.length && !ui.waiting.length) ui.ctx?.suspend();
+  if (ui.muted && !ui.nodes.length && !ui.waiting.length && !trial) ui.ctx?.suspend();
 }
 /** 音の出入り口。使っていない間は止めておく（動かしたままだと、機械がスリープしなくなる） */
 export const audio = async () => {
@@ -111,6 +112,7 @@ function out() {
 }
 export const duck = (low) => volume?.gain.setTargetAtTime(low ? 0.25 : 1, ui.ctx.currentTime, 0.04);
 export function hush() {
+  stopTrial();
   duck(false);
   tellCut([...sounding]);
   round++;
@@ -150,14 +152,14 @@ export function kome(text, speed) {
   return text == null
     ? null
     : new Promise((ok, no) => {
-        jobs.push({ id: ++jobId, text, how: { ...how($("voice").value), speed }, ok, no });
+        jobs.push({ id: ++jobId, text, speed, ok, no });
         next();
       });
 }
 function next() {
   if (making || !jobs.length) return;
   making = jobs.shift();
-  worker.postMessage({ id: making.id, text: making.text, how: making.how });
+  worker.postMessage({ id: making.id, text: making.text, how: { ...how($("voice").value), speed: making.speed } });
 }
 const samples = ({ pcm, rate }) => {
   if (!pcm.length) return null;
@@ -165,27 +167,33 @@ const samples = ({ pcm, rate }) => {
   b.copyToChannel(pcm, 0);
   return b;
 };
-/** 設定で選んだ声を、短い文で聞いてみる。読み上げている間は、そちらの声が次の文から変わるので鳴らさない */
+/** 設定で選んだ声を、短い文で聞いてみる。返事を読んでいる間は、そちらの声が次の文から変わるので鳴らさない */
 let trying = 0;
 export async function sample(speed) {
+  stopTrial();
   const mine = ++trying,
-    now = round,
     got = await kome("こんにちは。この声で、返事を読みます。", speed);
   await audio();
-  if (mine !== trying || now !== round || ui.waiting.length || ui.talking) return;
-  for (const n of ui.nodes) n.stop(); // 前に試した声
-  const n = ui.ctx.createBufferSource();
-  n.buffer = samples(got);
-  n.connect(out());
-  n.start();
-  ui.nodes.push(n);
+  if (mine !== trying) return;
+  if (isReading() || ui.talking) return playing();
+  trial = ui.ctx.createBufferSource();
+  trial.buffer = samples(got);
+  trial.connect(out());
+  trial.onended = stopTrial;
+  trial.start();
   playing();
-  n.onended = () => {
-    ui.nodes = ui.nodes.filter((x) => x !== n);
-    playing();
-  };
+}
+/** 試し聞きをやめる。返事を読み始めるときと、話し始めたとき */
+function stopTrial() {
+  trying++;
+  if (!trial) return;
+  trial.onended = null;
+  trial.stop();
+  trial = null;
+  playing();
 }
 export function play(id, span, own) {
+  stopTrial();
   const mine = round,
     bytes = own
       ? kome(own.text, own.speed)

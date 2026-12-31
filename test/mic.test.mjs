@@ -125,24 +125,46 @@ test("声の種類を変えると音が変わり、標準は元の声のまま",
   }
 });
 
-test("自分で作った声を、覚えて、変えて、消せる。壊れた値は直す", async () => {
+test("つまみで変えた声を、保存して、戻して、消せる。壊れた値は直す", async () => {
   const kept = new Map();
-  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  globalThis.localStorage = {
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v),
+    removeItem: (k) => kept.delete(k),
+  };
   try {
-    const { change, copy, find, how, remove, voices } = await import("../web/voices.js"),
-      n = voices().length,
-      id = copy("male");
-    assert.deepEqual([find(id).name, find(id).base, how(id).who], ["男性の声 2", "male", 0]);
-    change(id, { pitch: 50, name: "低い声" });
-    assert.deepEqual([find(id).name, how(id).pitch, how("male").pitch], ["低い声", -12, 0]);
+    const { find, how, isTuned, nameFor, remove, save, tune, untune, voices } = await import("../web/voices.js"),
+      n = voices().length;
+    tune("male", { pitch: 50 });
+    assert.deepEqual([how("male").pitch, how("male").who, how("kome").pitch, isTuned("male")], [-12, 0, 0, true]);
+    untune();
+    assert.deepEqual([how("male").pitch, isTuned("male"), nameFor("male")], [0, false, "男性の声 2"]);
+    tune("male", { pitch: 50 });
+    const id = save("male", "低い声");
+    assert.deepEqual([find(id).name, how(id).pitch, how("male").pitch, voices().length], ["低い声", -12, 0, n + 1]);
+    tune(id, { pitch: 100 });
+    assert.equal(save(id, nameFor(id)), id); // 同じ名前なら上書き
+    assert.deepEqual([how(id).pitch, voices().length], [0, n + 1]);
+    assert.equal(find(save("kome", "標準")).name, "標準 2"); // 初めからある名前とは重ねない
     remove(id);
-    assert.equal(voices().length, n);
+    assert.equal(voices().length, n + 1);
     assert.equal(find(id).id, "kome"); // 消した声を選んだままでも、標準で読む
-    kept.set("voices", JSON.stringify([null, { id: "kome" }, { id: "own-x", pitch: "a", accent: 9999, base: "z" }]));
+    const bad = { toString: null };
+    kept.set(
+      "voices",
+      JSON.stringify([
+        null,
+        { id: "kome" },
+        { id: "own-y", name: bad },
+        { id: "own-x", name: "x", pitch: "a", accent: 9999, base: bad },
+      ]),
+    );
     assert.equal(voices().length, n + 1);
     assert.deepEqual([how("own-x").pitch, how("own-x").accent, how("own-x").from], [0, 2, "kome"]);
     kept.set("voices", "{");
+    kept.set("tuned", "{");
     assert.equal(voices().length, n);
+    assert.equal(how("male").pitch, 0);
   } finally {
     delete globalThis.localStorage;
   }

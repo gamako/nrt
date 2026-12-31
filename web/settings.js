@@ -12,10 +12,13 @@ export function showSpend(m) {
   $("spend").textContent = `この会話 ${usd(m.session)}・今日 ${usd(m.today)}`;
 }
 /** 声を選ぶ。VOICEVOX は、この機械で動いているときだけ出す */
+let asked = 0;
 export async function setVoice() {
+  const mine = ++asked;
   const v = $("voice").value === "voicevox" ? "voicevox" : "kome",
     speed = "&speed=" + (localStorage.getItem("speed") ?? ""), // 選んでいなければ、サーバーの速さのまま
     r = ui.on ? await post(`/api/voice?name=${v}${speed}`) : { ok: true };
+  if (mine !== asked) return; // 待っている間に、選び直した
   if (r && !r.ok) {
     add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。");
     $("voice").value = "kome";

@@ -36,6 +36,8 @@ const FILES = {
   "/ear.js": ["ear.js", JS],
   "/silero/vad.safetensors": ["silero/vad.safetensors", BYTES, DAY],
   "/icon/herdr": ["herdr/logo.svg", "image/svg+xml", DAY],
+  "/kome/LICENSE": ["kome/LICENSE", "text/plain; charset=utf-8", DAY],
+  "/kome/NOTICE": ["kome/NOTICE", "text/plain; charset=utf-8", DAY],
   "/kome/index.js": ["kome/index.js", JS, DAY],
   "/kome/mame-yomi.js": ["kome/mame-yomi.js", JS, DAY],
   "/kome/matmul.js": ["kome/matmul.js", JS, DAY],

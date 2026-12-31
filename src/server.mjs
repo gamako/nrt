@@ -271,6 +271,7 @@ const talk = new Talk({
   speed,
   yomi: process.env.NRT_YOMI || homedir() + "/.config/nrt/yomi.txt",
 });
+let voicePicks = 0; // 声を選んだ回数
 let watching = true; // 画面を見ているか、マイクが入っているか。違えば、許可の確認は端末だけに任せる
 let quiet = false; // 読み上げを止めているか。画面のボタンで変わる
 const seen = (s, text) => {
@@ -870,7 +871,9 @@ const postRoutes = {
   },
   "/api/voice": async (c) => {
     const want = c.text("name");
+    const mine = ++voicePicks;
     if (want !== "kome" && !(want === "voicevox" && (await voicevox.up()))) return 409;
+    if (mine !== voicePicks) return; // 待っている間に、選び直した
     const pace = Number(c.text("speed"));
     talk.maker = want;
     talk.speed = voicevox.speed = pace >= 0.5 && pace <= 3 ? pace : speed; // 画面で選んでいなければ、起動したときの速さ

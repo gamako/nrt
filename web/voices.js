@@ -18,51 +18,81 @@ const BUILT = [
   { id: "whisper", name: "ヒソヒソ声", pitch: 104, accent: 55, timbre: 106, volume: 45, whisper: 100 },
 ].map((v) => ({ ...PLAIN, ...v }));
 
-/** 利用者が作った声。壊れた値は、普通の値に直す */
-function own() {
-  let list;
+const KEYS = ["base", ...DIALS.map(([key]) => key)];
+/** 壊れた値を、普通の値に直す */
+const tidy = (v) => ({
+  base: Object.hasOwn(BASES, typeof v.base === "string" ? v.base : "") ? v.base : "female",
+  ...Object.fromEntries(
+    DIALS.map(([key, , min, max, usual]) => [
+      key,
+      Number.isFinite(v[key]) ? Math.min(max, Math.max(min, v[key])) : usual,
+    ]),
+  ),
+});
+function saved(key) {
   try {
-    list = JSON.parse(localStorage.getItem("voices"));
+    return JSON.parse(globalThis.localStorage?.getItem(key) ?? "null");
   } catch {
-    /* 読めなければ、無いものとする */
+    return null;
   }
+}
+/** 利用者が保存した声 */
+function own() {
+  const list = saved("voices");
   return (Array.isArray(list) ? list : [])
-    .filter((v) => typeof v?.id === "string" && v.id.startsWith("own-"))
-    .map((v) => ({
-      id: v.id,
-      name: String(v.name ?? ""),
-      base: BASES[v.base] ? v.base : "female",
-      ...Object.fromEntries(
-        DIALS.map(([key, , min, max, usual]) => [
-          key,
-          Number.isFinite(v[key]) ? Math.min(max, Math.max(min, v[key])) : usual,
-        ]),
-      ),
-    }));
+    .filter((v) => typeof v?.id === "string" && v.id.startsWith("own-") && typeof v.name === "string")
+    .map((v) => ({ id: v.id, name: v.name, ...tidy(v) }));
 }
 const keep = (list) => localStorage.setItem("voices", JSON.stringify(list));
 
-export const voices = () => [...BUILT, ...(globalThis.localStorage ? own() : [])];
+export const voices = () => [...BUILT, ...own()];
 export const find = (id) => voices().find((v) => v.id === id) ?? BUILT[0];
 export const isOwn = (id) => id.startsWith("own-");
-/** その声を元に、新しい声を作る。番号を返す */
-export function copy(id) {
-  const from = find(id),
-    names = new Set(voices().map((v) => v.name)),
-    stem = from.name.replace(/ \d+$/, "");
+
+/** 今の声。選んだ声に、つまみで動かした分（まだ保存していないもの）を重ねる */
+export function now(id) {
+  const t = saved("tuned");
+  return t?.of === id ? { ...find(id), ...tidy(t) } : find(id);
+}
+export const isTuned = (id) => KEYS.some((k) => now(id)[k] !== find(id)[k]);
+export const tune = (id, part) =>
+  localStorage.setItem("tuned", JSON.stringify({ ...tidy({ ...now(id), ...part }), of: id }));
+export const untune = () => localStorage.removeItem("tuned");
+
+/** 保存するときの、初めの名前。自分の声なら同じ名前（上書き）、初めからある声なら番号を付ける */
+export function nameFor(id) {
+  const { name } = find(id);
+  return isOwn(id) ? name : unused(name);
+}
+function unused(name) {
+  const names = new Set(voices().map((v) => v.name));
   let n = 2;
-  while (names.has(`${stem} ${n}`)) n++;
-  const made = { ...from, id: "own-" + Date.now().toString(36), name: `${stem} ${n}` };
-  keep([...own(), made]);
+  while (names.has(`${name} ${n}`)) n++;
+  return `${name} ${n}`;
+}
+/** 今の声を保存する。同じ名前の自分の声があれば、上書きする。番号を返す */
+export function save(id, name) {
+  if (BUILT.some((v) => v.name === name)) name = unused(name);
+  const list = own(),
+    old = list.find((v) => v.name === name),
+    made = {
+      ...now(id),
+      id: old?.id ?? "own-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name,
+    };
+  keep(old ? list.map((v) => (v === old ? made : v)) : [...list, made]);
+  untune();
   return made.id;
 }
-export const change = (id, part) => keep(own().map((v) => (v.id === id ? { ...v, ...part } : v)));
-export const remove = (id) => keep(own().filter((v) => v.id !== id));
+export function remove(id) {
+  keep(own().filter((v) => v.id !== id));
+  untune();
+}
 
 const semitones = (percent) => 12 * Math.log2(percent / 100);
 /** 声を作る部品に渡す形 */
 export function how(id) {
-  const v = find(id);
+  const v = now(id);
   return {
     ...BASES[v.base],
     pitch: semitones(v.pitch),

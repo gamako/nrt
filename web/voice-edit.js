@@ -1,40 +1,49 @@
-// 設定の「読み上げの声」。声を選ぶ・それを元に作る・値を変える・消す
+// 設定の「読み上げの声」。声を選び、つまみで変え、名前を付けて保存する
 import { $ } from "./dom.js";
-import { change, copy, DIALS, find, isOwn, remove, voices } from "./voices.js";
+import { DIALS, isOwn, isTuned, nameFor, now, remove, save, tune, untune, voices } from "./voices.js";
 
 let extra = []; // kome-tts のほかの声（VOICEVOX）
-let picked = () => {}; // 選んだとき・値を変えたとき
+let changed = () => {}; // 選んだとき・値を変えたとき
 const dials = new Map();
+const id = () => $("voice").value;
 
 /** 選ぶ所を作り直す */
-function fill(id) {
-  $("voice").replaceChildren(
-    ...voices().map((v) => new Option(v.name || "（名前なし）", v.id)),
-    ...extra.map((v) => new Option(...v)),
-  );
-  $("voice").value = id;
-  if ($("voice").value !== id) $("voice").value = "kome";
+function fill(want) {
+  $("voice").replaceChildren(...[...voices().map((v) => [v.name, v.id]), ...extra].map((v) => new Option(...v)));
+  $("voice").value = want;
+  if (id() !== want) $("voice").value = "kome";
   show();
 }
-/** 選んでいる声の値を出す。変えられるのは、自分で作った声だけ */
+/** 今の値を、つまみに出す */
 function show() {
-  const id = $("voice").value,
-    v = find(id);
-  $("make").hidden = id === "voicevox";
-  $("shape").hidden = !isOwn(id);
-  $("drop").textContent = "消す";
-  if (!isOwn(id)) return;
-  $("voice-name").value = v.name;
+  const v = now(id()),
+    fixed = !isTuned(id());
   $("base").value = v.base;
   for (const [key, { input, out }] of dials) out.textContent = input.value = v[key];
+  $("shape").hidden = id() === "voicevox";
+  $("back").disabled = $("save").disabled = fixed;
+  $("drop").hidden = !isOwn(id());
+  $("drop").textContent = "消す";
+  naming(false);
 }
-function pick(id) {
-  localStorage.setItem("voice", id);
-  fill(id);
-  picked();
+/** 名前を付けている間は、ボタンの列を名前の欄に替える */
+function naming(on) {
+  $("naming").hidden = !on;
+  $("acts").hidden = on;
 }
-/** changed は、選んだときと、値を変えたときに呼ぶ */
-export function startVoices(changed) {
+function pick(want) {
+  localStorage.setItem("voice", want);
+  untune();
+  fill(want);
+  changed();
+}
+function turn(part) {
+  tune(id(), part);
+  show();
+  changed();
+}
+/** onchange は、選んだときと、値を変えたときに呼ぶ */
+export function startVoices(onchange) {
   for (const [key, label, min, max] of DIALS) {
     const row = document.createElement("label"),
       input = document.createElement("input"),
@@ -43,44 +52,50 @@ export function startVoices(changed) {
     name.textContent = label;
     Object.assign(input, { type: "range", min, max, step: 1 });
     input.oninput = () => (out.textContent = input.value);
-    input.onchange = () => {
-      change($("voice").value, { [key]: Number(input.value) });
-      picked();
-    };
+    input.onchange = () => turn({ [key]: Number(input.value) });
     row.className = "dial";
     row.append(name, input, out);
     $("dials").append(row);
     dials.set(key, { input, out });
   }
-  $("voice").onchange = () => pick($("voice").value);
-  $("make").onclick = () => {
-    pick(copy($("voice").value));
+  $("voice").onchange = () => pick(id());
+  $("base").onchange = () => turn({ base: $("base").value });
+  $("back").onclick = () => pick(id());
+  $("save").onclick = () => {
+    $("voice-name").value = nameFor(id());
+    naming(true);
     $("voice-name").select();
   };
-  $("voice-name").oninput = () => {
-    const id = $("voice").value,
-      name = $("voice-name").value.trim();
-    change(id, { name });
-    $("voice").selectedOptions[0].textContent = name || "（名前なし）";
+  const done = () => {
+    const name = $("voice-name").value.trim();
+    if (!name) return $("voice-name").focus();
+    const made = save(id(), name);
+    localStorage.setItem("voice", made);
+    fill(made);
   };
-  $("base").onchange = () => {
-    change($("voice").value, { base: $("base").value });
-    picked();
+  $("name-ok").onclick = done;
+  $("name-no").onclick = () => naming(false);
+  $("voice-name").onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") done();
+    else if (e.key === "Escape") naming(false);
+    else return;
+    e.preventDefault(); // 設定の画面は閉じない
   };
   // 戻せないので、2 回押して消す
   $("drop").onclick = () => {
     if ($("drop").textContent === "消す") return ($("drop").textContent = "もう一度押すと消えます");
-    remove($("voice").value);
+    remove(id());
     pick("kome");
   };
   $("drop").onblur = () => ($("drop").textContent = "消す");
   fill(localStorage.getItem("voice") ?? "kome");
-  picked = changed;
+  changed = onchange;
 }
 /** VOICEVOX が動いていれば足す。前に選んでいたら、選び直して true */
 export function addVoicevox() {
   extra = [["VOICEVOX:ずんだもん", "voicevox"]];
   const was = localStorage.getItem("voice") === "voicevox";
-  fill(was ? "voicevox" : $("voice").value);
+  fill(was ? "voicevox" : id());
   return was;
 }

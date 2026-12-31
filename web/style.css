@@ -676,20 +676,32 @@ button:focus-visible {
   display: block;
   visibility: hidden;
 }
-#voice-row {
-  display: flex;
-  gap: 0.6rem;
+#shape {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
 }
-#voice-row button,
-#drop {
+.acts:not([hidden]) {
+  display: flex;
+  gap: 0.5rem;
+  height: 2rem;
+  margin-top: 0.6rem;
+}
+.acts button {
   font-size: 0.85rem;
   font-weight: 500;
-  padding: 0.1rem 0.8rem;
+  padding: 0 0.8rem;
+  white-space: nowrap;
 }
-#shape {
-  border-left: 3px solid var(--line);
-  padding-left: 0.8rem;
-  margin: 0.5rem 0;
+.acts button:disabled {
+  opacity: 0.4;
+}
+#drop {
+  margin-left: auto;
+}
+#voice-name {
+  flex: 1;
+  min-width: 0;
 }
 .dial span {
   width: 4.5em;
