@@ -107,20 +107,43 @@ test("読み上げ中の短い音は、止めずに聞き取りへ回す。音�
 });
 
 test("声の種類を変えると音が変わり、標準は元の声のまま", async () => {
-  const { STYLES } = await import("../web/voices.js"),
+  const { how } = await import("../web/voices.js"),
     text = "直しました。",
     loud = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length),
     plain = kome.say(text, { speed: 1.3 }).pcm;
-  assert.deepEqual(kome.say(text, { ...STYLES.kome, speed: 1.3 }).pcm, plain);
+  assert.deepEqual(kome.say(text, { ...how("kome"), speed: 1.3 }).pcm, plain);
   kome.openVoice(new Uint8Array(readFileSync(here("kome/mame-voice.bin"))));
-  const male = kome.say(text, { ...STYLES.male, speed: 1.3 }).pcm;
+  const male = kome.say(text, { ...how("male"), speed: 1.3 }).pcm;
   assert.ok(male.every(Number.isFinite) && loud(male) > 0.005);
   kome.openVoice(new Uint8Array(readFileSync(here("kome/voice.lzma"))));
   assert.deepEqual(kome.say(text, { speed: 1.3 }).pcm, plain); // 入れ替えて戻しても同じ
   for (const name of ["calm", "child", "whisper"]) {
-    const { pcm } = kome.say(text, { ...STYLES[name], speed: 1.3 });
+    const { pcm } = kome.say(text, { ...how(name), speed: 1.3 });
     assert.ok(pcm.every(Number.isFinite) && loud(pcm) > 0.005, name);
     assert.ok(Math.abs(pcm.length / plain.length - 1) < 0.1, name + " の長さ"); // 速さは変えない
     assert.notDeepEqual(pcm.slice(0, 9000), plain.slice(0, 9000));
+  }
+});
+
+test("自分で作った声を、覚えて、変えて、消せる。壊れた値は直す", async () => {
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  try {
+    const { change, copy, find, how, remove, voices } = await import("../web/voices.js"),
+      n = voices().length,
+      id = copy("male");
+    assert.deepEqual([find(id).name, find(id).base, how(id).who], ["男性の声 2", "male", 0]);
+    change(id, { pitch: 50, name: "低い声" });
+    assert.deepEqual([find(id).name, how(id).pitch, how("male").pitch], ["低い声", -12, 0]);
+    remove(id);
+    assert.equal(voices().length, n);
+    assert.equal(find(id).id, "kome"); // 消した声を選んだままでも、標準で読む
+    kept.set("voices", JSON.stringify([null, { id: "kome" }, { id: "own-x", pitch: "a", accent: 9999, base: "z" }]));
+    assert.equal(voices().length, n + 1);
+    assert.deepEqual([how("own-x").pitch, how("own-x").accent, how("own-x").from], [0, 2, "kome"]);
+    kept.set("voices", "{");
+    assert.equal(voices().length, n);
+  } finally {
+    delete globalThis.localStorage;
   }
 });

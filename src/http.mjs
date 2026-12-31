@@ -29,6 +29,7 @@ const FILES = {
   "/state.js": ["state.js", JS],
   "/tell.js": ["tell.js", JS],
   "/voices.js": ["voices.js", JS],
+  "/voice-edit.js": ["voice-edit.js", JS],
   "/who.js": ["who.js", JS],
   "/mic.js": ["mic.js", JS],
   "/voice.js": ["voice.js", JS],

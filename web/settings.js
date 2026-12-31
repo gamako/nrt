@@ -4,7 +4,7 @@ import { add } from "./log.js";
 import { post } from "./net.js";
 import { sample } from "./play.js";
 import { ui } from "./state.js";
-import { STYLES } from "./voices.js";
+import { addVoicevox, startVoices } from "./voice-edit.js";
 
 const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
 export function showSpend(m) {
@@ -59,11 +59,6 @@ for (const d of document.querySelectorAll("dialog"))
   d.addEventListener("click", (e) => {
     if (e.target === d) d.close();
   }); // 外側を押しても閉じる
-$("voice").onchange = () => {
-  localStorage.setItem("voice", $("voice").value);
-  setVoice();
-  trySound();
-};
 const showSpeed = () => ($("speed-now").textContent = Number($("speed").value).toFixed(1) + " 倍");
 $("speed").oninput = showSpeed;
 $("speed").onchange = () => {
@@ -75,7 +70,10 @@ $("speed").onchange = () => {
 const trySound = () => {
   if ($("voice").value !== "voicevox") sample(Number($("speed").value)).catch(() => {});
 };
-if (STYLES[localStorage.getItem("voice")]) $("voice").value = localStorage.getItem("voice");
+startVoices(() => {
+  setVoice();
+  trySound();
+});
 fetch("/api/voices")
   .then((r) => r.json())
   .then((v) => {
@@ -83,11 +81,7 @@ fetch("/api/voices")
     $("speed").value = localStorage.getItem("speed") ?? v.speed;
     showSpeed();
     if (!v.voicevox) return;
-    $("voice").add(new Option("VOICEVOX:ずんだもん", "voicevox"));
-    if (localStorage.getItem("voice") === "voicevox") {
-      $("voice").value = "voicevox";
-      if (ui.on) setVoice();
-    }
+    if (addVoicevox() && ui.on) setVoice();
   })
   .catch(() => {});
 // 話し始める前から見られるようにする

@@ -635,7 +635,9 @@ button:focus-visible {
   outline: 3px solid var(--c);
   outline-offset: 2px;
 }
-#voice {
+#voice,
+#base,
+#voice-name {
   font: inherit;
   color: inherit;
   background: var(--card);
@@ -643,12 +645,32 @@ button:focus-visible {
   border-radius: 0.4rem;
   padding: 0 0.2rem;
 }
-#pace input {
+#voice-row {
+  display: flex;
+  gap: 0.6rem;
+}
+#voice-row button,
+#drop {
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.1rem 0.8rem;
+}
+#shape {
+  border-left: 3px solid var(--line);
+  padding-left: 0.8rem;
+  margin: 0.5rem 0;
+}
+.dial span {
+  width: 4.5em;
+}
+.dial input {
   flex: 1;
   min-width: 0;
+}
+.dial input[type="range"] {
   align-self: center;
 }
-#speed-now {
+.dial output {
   width: 3.5em;
   text-align: right;
 }

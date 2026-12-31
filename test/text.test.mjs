@@ -298,3 +298,11 @@ test("画面のファイルから読み込むものは、すべてサーバー�
     for (const [, path] of at) assert.ok(served.includes(`"${path}": [`), `${f} が読む ${path} を配っていない`);
   }
 });
+
+test("画面の部品の名前（id）は、重ならない", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ids = [...readFileSync(new URL("../web/index.html", import.meta.url), "utf8").matchAll(/ id="([^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(ids, [...new Set(ids)]);
+});

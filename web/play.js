@@ -5,7 +5,7 @@ import { add, far, follow, rest } from "./log.js";
 import { post } from "./net.js";
 import { ELSEWHERE } from "./send.js";
 import { ui } from "./state.js";
-import { STYLES } from "./voices.js";
+import { how } from "./voices.js";
 import { heardAt, opening, sounding, tellCut, tellSpeech, wav } from "./tell.js";
 
 let round = 0; // 割り込まれるたびに変わる
@@ -150,7 +150,7 @@ export function kome(text, speed) {
   return text == null
     ? null
     : new Promise((ok, no) => {
-        jobs.push({ id: ++jobId, text, how: { ...STYLES[$("voice").value], speed }, ok, no });
+        jobs.push({ id: ++jobId, text, how: { ...how($("voice").value), speed }, ok, no });
         next();
       });
 }
