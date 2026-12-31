@@ -11,37 +11,97 @@ const w = weights(Uint8Array.from(readFileSync(here("silero/vad.safetensors"))).
 const kome = await load({ voice: new Uint8Array(readFileSync(here("kome/voice.lzma"))) });
 /** mic.js と ear.js をつなぐ。音はブラウザと同じ 48 kHz・128 個ずつで入れる */
 function open() {
-  let Mic; const out = [], ear = new Ear(w, (x) => out.push(typeof x === "string" ? x : x.length));
-  class AudioWorkletProcessor { port = {}; }
-  vm.runInNewContext(readFileSync(here("mic.js"), "utf8"), { sampleRate: 48000, AudioWorkletProcessor, registerProcessor: (_, c) => { Mic = c; }, Int16Array, Math });
-  const mic = new Mic(); mic.port.onmessage({ data: { to: { postMessage: (f) => ear.push(f) } } });
-  return { ear, marks: () => out.filter((x) => typeof x === "string"), sound: () => out.filter((x) => typeof x === "number").reduce((a, b) => a + b, 0) / 16000, hear: (x) => { for (let i = 0; i + 128 <= x.length; i += 128) mic.process([[x.subarray(i, i + 128)]]); } };
+  let Mic;
+  const out = [],
+    ear = new Ear(w, (x) => out.push(typeof x === "string" ? x : x.length));
+  class AudioWorkletProcessor {
+    port = {};
+  }
+  vm.runInNewContext(readFileSync(here("mic.js"), "utf8"), {
+    sampleRate: 48000,
+    AudioWorkletProcessor,
+    registerProcessor: (_, c) => {
+      Mic = c;
+    },
+    Int16Array,
+    Math,
+  });
+  const mic = new Mic();
+  mic.port.onmessage({ data: { to: { postMessage: (f) => ear.push(f) } } });
+  return {
+    ear,
+    marks: () => out.filter((x) => typeof x === "string"),
+    sound: () => out.filter((x) => typeof x === "number").reduce((a, b) => a + b, 0) / 16000,
+    hear: (x) => {
+      for (let i = 0; i + 128 <= x.length; i += 128) mic.process([[x.subarray(i, i + 128)]]);
+    },
+  };
 }
-let seed = 1; const random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+let seed = 1;
+const random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
 const make = (seconds, f) => Float32Array.from({ length: seconds * 48000 }, (_, i) => f(i / 48000, i));
-const voice = (text, loud = 0.3) => { const { pcm } = kome.say(text), top = pcm.reduce((a, b) => Math.max(a, Math.abs(b)), 0); return Float32Array.from({ length: pcm.length * 2 }, (_, i) => pcm[i >> 1] / top * loud); };
-const quiet = (s) => make(s, () => random() * 0.001), click = (t) => random() * 0.5 * Math.exp(-(t % 0.15) * 200);
+const voice = (text, loud = 0.3) => {
+  const { pcm } = kome.say(text),
+    top = pcm.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+  return Float32Array.from({ length: pcm.length * 2 }, (_, i) => (pcm[i >> 1] / top) * loud);
+};
+const quiet = (s) => make(s, () => random() * 0.001),
+  click = (t) => random() * 0.5 * Math.exp(-(t % 0.15) * 200);
 
 test("声で始まり、声が途切れたら終わる。話し始めも欠けない", () => {
-  const m = open(), v = voice("テストを全部流してください。"); m.hear(quiet(2)); assert.deepEqual(m.marks(), []);
-  m.hear(v); m.hear(quiet(1)); assert.deepEqual(m.marks(), ["start", "end"]);
+  const m = open(),
+    v = voice("テストを全部流してください。");
+  m.hear(quiet(2));
+  assert.deepEqual(m.marks(), []);
+  m.hear(v);
+  m.hear(quiet(1));
+  assert.deepEqual(m.marks(), ["start", "end"]);
   assert.ok(m.sound() > v.length / 48000 + 0.3, "前後の余白も入る");
 });
 test("大きな物音では始まらず、物音の中でも話し終わりに気づく", () => {
-  const m = open(); m.hear(make(3, click)); m.hear(make(2, () => random() * 0.2)); m.hear(make(2, (t) => 0.3 * Math.sin(t * 5500) * Math.exp(-(t % 1) * 5))); assert.deepEqual(m.marks(), []);
-  const v = voice("マスターに取り込んでください。"); m.hear(v.map((x, i) => x + click(i / 48000) * 0.2)); m.hear(make(1.5, (t) => click(t) * 0.2)); assert.deepEqual(m.marks(), ["start", "end"]);
+  const m = open();
+  m.hear(make(3, click));
+  m.hear(make(2, () => random() * 0.2));
+  m.hear(make(2, (t) => 0.3 * Math.sin(t * 5500) * Math.exp(-(t % 1) * 5)));
+  assert.deepEqual(m.marks(), []);
+  const v = voice("マスターに取り込んでください。");
+  m.hear(v.map((x, i) => x + click(i / 48000) * 0.2));
+  m.hear(make(1.5, (t) => click(t) * 0.2));
+  assert.deepEqual(m.marks(), ["start", "end"]);
 });
 test("話している途中で相手を切り替えたら、そこで一区切りにする", () => {
-  const m = open(), v = voice("ここまでは前の相手に話していて、ここからは次の相手に話しています。"); m.hear(quiet(1));
-  m.hear(v.subarray(0, v.length >> 1)); m.ear.split(); assert.deepEqual(m.marks(), ["start", "end"]);
-  m.hear(v.subarray(v.length >> 1)); m.hear(quiet(1)); assert.deepEqual(m.marks(), ["start", "end", "start", "end"]);
+  const m = open(),
+    v = voice("ここまでは前の相手に話していて、ここからは次の相手に話しています。");
+  m.hear(quiet(1));
+  m.hear(v.subarray(0, v.length >> 1));
+  m.ear.split();
+  assert.deepEqual(m.marks(), ["start", "end"]);
+  m.hear(v.subarray(v.length >> 1));
+  m.hear(quiet(1));
+  assert.deepEqual(m.marks(), ["start", "end", "start", "end"]);
 });
 test("読み上げ中は、小さな回り込みの声では始まらない", () => {
-  const m = open(); m.ear.playing = true; m.hear(quiet(1)); m.hear(voice("読み上げの声が回り込んでいます。", 0.05)); m.hear(quiet(1)); assert.deepEqual(m.marks(), []);
-  m.hear(voice("それは違うので、もう一度やり直してください。", 0.6)); m.hear(quiet(1)); assert.deepEqual(m.marks(), ["maybe", "start", "end"]);
+  const m = open();
+  m.ear.playing = true;
+  m.hear(quiet(1));
+  m.hear(voice("読み上げの声が回り込んでいます。", 0.05));
+  m.hear(quiet(1));
+  assert.deepEqual(m.marks(), []);
+  m.hear(voice("それは違うので、もう一度やり直してください。", 0.6));
+  m.hear(quiet(1));
+  assert.deepEqual(m.marks(), ["maybe", "start", "end"]);
 });
 test("読み上げ中の短い音は、止めずに聞き取りへ回す。音は欠けない", () => {
-  const m = open(), v = voice("違うので、やり直して。", 0.6).subarray(0, 48000 * 0.35); m.ear.playing = true; m.hear(quiet(1)); m.hear(v); m.hear(quiet(1));
-  assert.deepEqual(m.marks(), ["maybe", "brief", "end"]); assert.ok(m.sound() > 0.35 + 0.3);
-  m.hear(v); m.ear.playing = false; m.hear(quiet(1)); assert.deepEqual(m.marks().slice(3), ["maybe", "start", "end"]); // 読み上げが終わったら、待たずに始める
+  const m = open(),
+    v = voice("違うので、やり直して。", 0.6).subarray(0, 48000 * 0.35);
+  m.ear.playing = true;
+  m.hear(quiet(1));
+  m.hear(v);
+  m.hear(quiet(1));
+  assert.deepEqual(m.marks(), ["maybe", "brief", "end"]);
+  assert.ok(m.sound() > 0.35 + 0.3);
+  m.hear(v);
+  m.ear.playing = false;
+  m.hear(quiet(1));
+  assert.deepEqual(m.marks().slice(3), ["maybe", "start", "end"]); // 読み上げが終わったら、待たずに始める
 });
