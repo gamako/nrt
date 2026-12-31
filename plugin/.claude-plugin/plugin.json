@@ -1,6 +1,6 @@
 {
   "name": "nrt",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "普段どおり起動した claude を、nrt の画面から声で話せるようにする",
   "author": {
     "name": "gamako"
