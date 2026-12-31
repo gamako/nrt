@@ -309,8 +309,11 @@ const tellLine = () => tell({ type: "line", text: choice.current?.line ?? "" });
 const tellPastes = () => tell({ type: "pastes", items: pastes.listed(choice.current?.attached ?? []) });
 async function attach(s, bytes, isText, name) {
   if (!bytes.length) return false;
-  const id = await pastes.add(bytes, isText, name, s.host && ((file, bytes) => s.paste(file, bytes)));
-  s.attached.push(id);
+  const p = pastes.write(bytes, isText, name);
+  const there = s.host ? await s.paste(p.file, bytes) : p.path; // 別の機械の相手には、そこにも置く
+  // 置けたら、間をあけずに付ける（間に送信が入ると、次の発言に回ってしまう）
+  pastes.keep(p, there);
+  s.attached.push(p.id);
   tellPastes();
   return true;
 }

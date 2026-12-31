@@ -1,709 +1,132 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>nrt — 声で Claude Code</title>
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#171816);--card:light-dark(#fff,#232522);--ink:light-dark(#22241f,#e9eae4);--dim:light-dark(#666a60,#a0a499);
---line:light-dark(#dddcd4,#383b36);--me:light-dark(#dcebdc,#2b4532);--now:light-dark(#fff0b3,#5a4d16);--bad:light-dark(#b3261e,#ffb4ab);--c:var(--dim)}
-[data-state=listen]{--c:light-dark(#2f7d4a,#7fcf98)}[data-state=hear]{--c:light-dark(#1767b0,#86c1ff)}[data-state=think]{--c:light-dark(#7a52b3,#c6a6f5)}
-[data-state=speak]{--c:light-dark(#4d7a12,#b4dc6a)}[data-state=ask]{--c:light-dark(#b25a00,#ffb566)}[data-state=bad]{--c:var(--bad)}
-*{box-sizing:border-box}body{font:17px/1.75 system-ui,sans-serif;margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink)}
-#log{flex:1;overflow-y:auto;overscroll-behavior:contain}#log>div{max-width:44rem;margin:0 auto;padding:1.2rem 1rem;display:flex;flex-direction:column;gap:.8rem}
-#list:empty::before{content:"文字で送るか、マイクを入れて話しかけてください。";color:var(--dim);text-align:center;margin-top:30vh}
-.m{margin:0;max-width:88%;padding:.6rem 1rem;border-radius:1.1rem;white-space:pre-wrap;overflow-wrap:anywhere}
-.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:.3rem}
-.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:.3rem}
-.more{display:block;margin:.4rem 0 .1rem;font-size:.85rem;font-weight:500;padding:.2rem .9rem}
-button.now{display:block;margin:.4rem 0 .1rem auto;font-size:.8rem;font-weight:500;padding:.15rem .9rem}
-.draft{align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;gap:.4rem;max-width:88%}.draft .m{max-width:100%;background:transparent;border:1px dashed var(--dim)}.draft button{font-size:.8rem;font-weight:500;padding:.2rem .8rem;color:var(--dim)}.draft button:hover{color:inherit;border-color:currentColor}.dots{display:inline-flex;align-items:center;gap:.22rem;height:1em;vertical-align:-.1em}span:not(:empty)+.dots{margin-left:.5rem}.dots i{width:.36rem;height:.36rem;border-radius:1rem;background:var(--c);transform:scaleY(calc(1 + max(0,var(--level,.8) - .8)*3));transition:transform .08s;animation:dot 1.1s ease-in-out infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}@keyframes dot{50%{opacity:.35}}#log>#hint{padding-top:0}#log>#hint[hidden]{display:none}#hint button{align-self:flex-end;display:flex;align-items:center;gap:.45rem;padding:.55rem 1.2rem .55rem 1rem;background:light-dark(#2f7d4a,#7fcf98);color:light-dark(#fff,#132018);border-color:transparent;box-shadow:0 1px 3px #0003}#hint button:hover{filter:brightness(1.1)}
-.note{align-self:center;color:var(--dim);font-size:.85rem;padding:0;text-align:center}.pass{border-radius:1rem;padding:.35rem 1rem;font-weight:400}.pass:disabled{opacity:.5;cursor:default}
-.bad{align-self:center;color:var(--bad);font-size:.9rem;padding:0}
-.ai span{border-radius:.3rem;transition:background .2s}.ai .now{background:var(--now)}.ai .cut{color:var(--dim)}
-.show{align-self:flex-start;max-width:100%;border-left:3px solid var(--line);border-radius:0;padding:.1rem .9rem;font-size:.92rem}.show a{color:inherit}
-.md{white-space:normal}.md .line{white-space:pre-wrap}.md .h{font-weight:650;margin-top:.4rem}.md ul,.md ol{margin:.1rem 0;padding-left:1.5rem}.md hr{border:0;border-top:1px solid var(--line)}
-.md code{font:.9em ui-monospace,monospace;background:color-mix(in srgb,var(--ink) 9%,transparent);border-radius:.3rem;padding:.1em .35em}.md pre{font:.85rem/1.6 ui-monospace,monospace;margin:.4rem 0;overflow-x:auto}
-.md table{width:auto;margin:.4rem 0;white-space:normal}.md th,.md td{text-align:left;vertical-align:top;min-width:4.5rem}
-.md .gap{margin-top:.8rem}
-.code{font:.85rem/1.6 ui-monospace,monospace;white-space:pre;overflow-x:auto;overflow-wrap:normal}
-#float{position:absolute;left:0;right:0;bottom:.8rem;display:flex;gap:.6rem;justify-content:center;pointer-events:none}#float button{pointer-events:auto;background:var(--card);box-shadow:0 .1rem .6rem #0003;font-size:.9rem;padding:.35rem 1.1rem}#float [hidden]{display:none}#toask{border-color:light-dark(#b25a00,#ffb566)}
-#tray{display:flex;flex-wrap:wrap;gap:.6rem;padding-bottom:.4rem;align-items:center;font-size:.8rem;color:var(--dim)}#tray[hidden]{display:none}#tray div{position:relative}#tray img{display:block;height:3.6rem;max-width:9rem;object-fit:cover;border:1px solid var(--line);border-radius:.4rem}
-#tray button{position:absolute;top:-.4rem;right:-.4rem;width:1.5rem;height:1.5rem;padding:0;line-height:1;font-size:.9rem;background:var(--card)}.clip{display:block;height:3.6rem;width:11rem;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font:.7rem/1.45 ui-monospace,monospace;color:var(--dim);border:1px solid var(--line);border-radius:.4rem;padding:.2rem .5rem;background:var(--card)}.me .clip{width:auto;height:auto;max-height:7rem;margin-top:.5rem}.me img{display:block;max-width:100%;max-height:14rem;margin-top:.5rem;border-radius:.5rem}
-#view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}.mark{outline:2px solid light-dark(#b25a00,#ffb566);outline-offset:.4rem;border-radius:.3rem}
-.ask{padding:.8rem 1rem;border:2px solid light-dark(#b25a00,#ffb566);border-radius:1rem;background:var(--card)}.ask.held{border:1px dashed var(--dim)}
-.ask b{display:block}.ask pre{margin:.5rem 0;max-height:12rem;overflow:auto;font:.85rem/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.ask div{display:flex;gap:.6rem;justify-content:flex-end}
-#mute,#quiet,#gear{display:grid;place-items:center;width:2.9rem;height:2.2rem}#bar #mute,#bar #quiet,#bar #gear{padding:0}#bar #gear{border-color:transparent;color:var(--dim)}#bar #gear:hover{color:inherit}#mute[hidden],#quiet[hidden]{display:none}#log>#reading{padding-top:0;margin-top:-.8rem;align-items:flex-start}#log>#reading[hidden]{display:none}#stop{font-size:.8rem;font-weight:500;padding:.2rem .8rem;color:var(--dim)}#stop:hover{color:inherit;border-color:currentColor}#bar #mute.off{color:light-dark(#b3261e,#ff9d94);border:1px solid currentColor}#bar svg,#write svg,#hint svg{width:1.35rem;height:1.35rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#bar button{font-size:.85rem;padding:.3rem .85rem;white-space:nowrap}#bar .off{color:var(--dim);border-style:dashed}
-footer{border-top:1px solid var(--line);background:var(--card);padding:.45rem 1rem max(.45rem,env(safe-area-inset-bottom))}
-footer>*{max-width:42rem;margin:0 auto}#write{display:flex;gap:.5rem;align-items:end;margin-bottom:.45rem}#write button{font-size:.85rem;padding:.35rem .85rem;white-space:nowrap}#write #file{display:grid;place-items:center;width:2.35rem;height:2.35rem;padding:0;border-color:transparent}#write #file:hover{background:var(--bg)}#write #file[hidden]{display:none}footer>small{justify-content:flex-end}#line{margin-right:auto;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}#settings .dim{margin:.3rem 0 0}#settings form{display:flex;justify-content:space-between;align-items:center}#settings form .dim{margin:0}#settings{width:min(26rem,calc(100vw - 2rem))}#settings fieldset{border:0;padding:0;margin:0 0 1.1rem}#settings legend{font-weight:600;font-size:.9rem;padding:0;margin-bottom:.3rem}#settings label:not([hidden]){display:flex;gap:.6rem;align-items:baseline;padding:.35rem 0;cursor:pointer}#settings label b{font-weight:500}#settings label small{display:block;margin:0}#words{flex:1;min-width:0;resize:none;field-sizing:content;max-height:8.5rem;font:inherit;font-size:1rem;line-height:1.5;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.8rem;padding:.35rem .8rem}
-#bar{display:flex;align-items:center;gap:.5rem}#write[hidden],#look[hidden]{display:none}#look{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-height:2.35rem;margin-bottom:.45rem;color:var(--dim);font-size:.9rem}#look button{font-size:.85rem;padding:.35rem .85rem;color:var(--ink);border-color:light-dark(#b25a00,#ffb566)}
-#orb{flex:none;width:1.8rem;height:1.8rem;display:grid;place-items:center}
-#orb i{width:1rem;height:1rem;border-radius:50%;background:var(--c);transform:scale(var(--level,1));box-shadow:0 0 0 .3rem color-mix(in srgb,var(--c) 22%,transparent)}
-[data-state=think] #orb i{animation:p 1.2s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
-#text{flex:1;min-width:0}#state{font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650;color:var(--c);line-height:1.5}
-button{flex:none;font:inherit;font-weight:600;padding:.6rem 1.3rem;border-radius:2rem;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
-[data-state=off] #go{background:light-dark(#2f7d4a,#7fcf98);color:light-dark(#fff,#132018);border-color:transparent}
-button:focus-visible{outline:3px solid var(--c);outline-offset:2px}
-#voice{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:.4rem;padding:0 .2rem}#voice:disabled{appearance:none;border:0;padding:0;opacity:1}
-#spend{font-size:inherit;font-weight:400;padding:0;border:0;border-radius:0;text-decoration:underline;text-underline-offset:.2em}#spend[hidden]{display:none}
-dialog{max-width:min(42rem,94vw);max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:1rem;background:var(--card);color:var(--ink);padding:1.2rem 1.4rem}dialog::backdrop{background:#0006}
-dialog h2{font-size:1.1rem;margin:0 0 .6rem}dl{display:flex;flex-wrap:wrap;gap:.4rem 1.8rem;margin:0 0 1rem}dl div{min-width:6rem}dt{font-size:.8rem;color:var(--dim)}dd{margin:0;font-size:1.15rem;font-weight:650;font-variant-numeric:tabular-nums}
-.wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:.3rem .7rem;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-weight:500;color:var(--dim)}
-.dim{color:var(--dim);font-size:.8rem}dialog form{text-align:right}
-small{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:1rem;color:var(--dim);font-size:.75rem;line-height:1.5;margin-top:.2rem}
-@media(prefers-reduced-motion:reduce){#orb i,.dots i{animation:none!important;transform:none}}
-.me.pasted{max-height:16rem;overflow-y:auto;font-size:.9rem;background:light-dark(#e6ebf5,#28303f)}.me.pasted::before{content:"貼り付け";display:block;margin-bottom:.2rem;font-size:.75rem;color:var(--dim)}
-#who{display:flex;flex-wrap:wrap;gap:.4rem;max-height:30vh;overflow-y:auto;padding:.45rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}#who[hidden]{display:none}
-#who button{font-size:.85rem;font-weight:500;padding:.25rem .9rem;white-space:nowrap}#who [aria-pressed=true]{background:var(--me);font-weight:650}.group{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;min-width:0}.group+.group{margin-left:.5rem;padding-left:.9rem;border-left:1px solid var(--line)}
-.host{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0;margin-left:.5rem;padding:.2rem .6rem;border-radius:.8rem;background:color-mix(in srgb,var(--line) 45%,transparent)}.host>b{font-size:.8rem}.host.down:not(:has(button)){opacity:.7}.host small{margin:0}
-.group i{flex:none;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:.45rem;font:700 .7rem/1 system-ui,sans-serif;color:#fff;background:#6b7065}.group i[data-tool=Herdr]{background:#2f6fb0}.group i[data-tool="Herdr Core"]{background:#7a52b3}.group i[data-tool=Rex]{background:#b2541a}.group i[data-tool=tmux]{background:#2f7d4a}
-.group i.pic{position:relative;background:none}.pic img{width:100%;height:100%;border-radius:.4rem;object-fit:contain}.pic b{position:absolute;right:-.3rem;bottom:-.3rem;display:grid;place-items:center;width:.95rem;height:.95rem;border-radius:50%;background:#7a52b3;font-size:.6rem;outline:2px solid var(--card)}
-#who button{position:relative}.badge{position:absolute;top:-.15rem;right:0;width:.7rem;height:.7rem;box-sizing:border-box;border-radius:50%;background:var(--card);box-shadow:0 0 0 2px var(--card)}
-.badge[data-is=new]{background:light-dark(#2f7d4f,#6fcf97)}.badge[data-is=ask]{background:light-dark(#b25a00,#ffb566)}.badge[data-is=work]{border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:turn 1s linear infinite}
-@keyframes turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.badge[data-is=work]{animation:none}}
-#who .lent{opacity:.65}
-#who .ask-me{border-color:light-dark(#b25a00,#ffb566)}
-</style>
-<body data-state="off">
-<nav id="who" aria-label="話す相手" hidden></nav>
-<div id="view"><main id="log"><div id="list"></div><div id="reading" hidden><button id="stop" title="今の返事の読み上げを止める（Esc）">■ 読むのを止める</button></div><div id="hint" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>マイクをオンにする</button></div></main><div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div></div>
-<footer><div id="tray" hidden></div><form id="write"><button id="file" type="button" title="ファイルを添付（ドラッグでも渡せます）" aria-label="ファイルを添付" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button><input id="pick" type="file" multiple hidden><textarea id="words" rows="1" aria-label="文字で送る" placeholder="文字で送る（Enter で送信）"></textarea><button id="send">送る</button></form><div id="look" hidden><span></span><button>こちらで使う</button></div><div id="bar"><div id="orb" aria-hidden="true"><i></i></div><div id="text"><div id="state" role="status">つないでいます</div></div><button id="gear" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button><button id="quiet" hidden></button><button id="mute" hidden></button><button id="go" hidden>この画面で使う</button></div>
-<small><span id="line"></span><button id="spend" hidden></button></small></footer>
-<dialog id="settings" aria-labelledby="settings-title"><h2 id="settings-title">設定</h2>
-<fieldset><legend>聞き取り</legend>
-<label><input type="radio" name="careful" value="0"><span><b>節約</b><small>息つぎごとに文字にする。1 時間に 0.03 ドルほど</small></span></label>
-<label><input type="radio" name="careful" value="1"><span><b>ていねい</b><small>話している途中から文字を出し、息つぎの後は前の声とつなげて聞き直す。1 時間に 0.1〜0.2 ドルほど</small></span></label>
-<label id="on-mac" hidden><input type="radio" name="careful" value="mac"><span><b>この Mac で</b><small>声を外に送らずに文字にする。速くて無料。雑音には少し弱い</small></span></label>
-</fieldset>
-<fieldset><legend>言い終わりの判定</legend>
-<label><input type="radio" name="judge" value="jev"><span><b>くわしく</b><small>言葉の中身で決める。そばの人の声も、いくらか見分ける。1 回 0.00001 ドルほど</small></span></label>
-<label><input type="radio" name="judge" value="shape"><span><b>かんたん</b><small>言葉の終わり方と、間の長さで決める。外に送らず、無料</small></span></label>
-<p class="dim" id="where"></p></fieldset>
-<fieldset><legend>読み上げの声</legend><select id="voice" aria-label="読み上げの声"><option value="kome">kome-tts</option></select></fieldset>
-<form method="dialog"><small id="version" class="dim"></small><button>閉じる</button></form></dialog>
-<dialog id="stats" aria-label="使った金額"><h2>使った金額</h2><dl></dl><div class="wide"><table><thead><tr><th>日付<th>聞き取り<th>判定<th>合計<th>回数<th>話した時間</thead><tbody></tbody></table></div><p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p><form method="dialog"><button>閉じる</button></form></dialog>
-<script>
-"use strict";
-const $ = (id) => document.getElementById(id);
-const state = (kind, t) => { document.body.dataset.state = kind; if ($("state").textContent !== t) $("state").textContent = t; };
-let muted = true, busy = false, on = false, ctx, stream, mic, meter, live, wake, pcm = [], round = 0, at = 0, nodes = [], chain = Promise.resolve();
-let talking = false, reply = null, shown = null, waiting = [], idle = 0;
-const spans = new Map();
-
-// ---- 会話の表示。新しいものが下。上に戻って読んでいる間は動かさない
-function put(el, parent = $("list")) {
-  if (parent === $("list") && draft) parent.insertBefore(el, draft); else parent.append(el);
-  while ($("list").childElementCount > 500) $("list").querySelector(":scope>:not(.ask)").remove();
-  follow();
-}
-const jump = (top) => $("log").scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
-let bottom = true; // 一番下を見ているか
-const far = () => { const l = $("log"), d = l.scrollHeight - l.scrollTop - l.clientHeight; bottom = d < 80; $("down").hidden = d < 150; away(); };
-$("log").onscroll = far;
-// 確認の欄が出て狭くなっても、一番下を見ていたなら一番下のままにする
-const follow = () => { if (bottom) $("log").scrollTop = $("log").scrollHeight; far(); };
-new ResizeObserver(follow).observe($("log"));
-/** 画面の外にある、答えていない確認へ飛ぶボタン。急ぐもの（保留でないもの）を先にする */
-let target = null;
-function away() {
-  const l = $("log").getBoundingClientRect(), out = [...document.querySelectorAll(".ask")].filter((c) => { const r = c.getBoundingClientRect(); return r.bottom < l.top + 40 || r.top > l.bottom - 40; });
-  target = out.find((c) => !c.classList.contains("held")) ?? out.at(-1);
-  $("toask").hidden = !target;
-  if (target) $("toask").textContent = (target.getBoundingClientRect().top < l.top ? "↑" : "↓") + " 許可の確認へ" + (out.length > 1 ? `（${out.length} 件）` : "");
-}
-$("toask").onclick = () => {
-  const c = target, l = $("log"); if (!c?.isConnected) return;
-  jump(l.scrollTop + c.getBoundingClientRect().top - l.getBoundingClientRect().top - 60);
-  c.classList.add("mark"); setTimeout(() => c.classList.remove("mark"), 2500);
-};
-$("down").onclick = () => jump($("log").scrollHeight);
-/** 聞き取り中の言葉。話し始めたらすぐ、一番下に仮の吹き出しを出し、渡ったら本物に置き換える。まだ渡していないので、下のボタンで取り消せる */
-let draft = null, fade = 0;
-function sketch(t) {
-  if (!draft) {
-    const p = make("p", "m me"), x = make("button"), dots = make("span", "dots"); x.textContent = "取り消す"; x.title = "この言葉を渡さない（Esc）"; x.onclick = cancel;
-    dots.append(make("i"), make("i"), make("i")); p.append(make("span"), dots); const d = make("div", "draft"); d.append(p, x); put(d); draft = d;
-  }
-  if (t != null) draft.querySelector("span").textContent = t;
-  follow();
-  clearTimeout(fade); fade = setTimeout(unsketch, 60000); // 渡ったとも渡さなかったとも知らせが来ないとき
-}
-function unsketch() { clearTimeout(fade); draft?.remove(); draft = null; far(); }
-function add(c, t) { const p = document.createElement("p"); p.className = "m " + c; p.textContent = t; reply = shown = null; put(p); return p; }
-function sentence(t) {
-  if (!reply?.isConnected) reply = add("ai", "");
-  const s = document.createElement("span"); s.textContent = t; put(s, reply); return s;
-}
-const ELSEWHERE = "ほかの画面で使っています。「この画面で使う」を押してください";
-/** 読まれなかった文。1 回の割り込みで切れた分をまとめて、「続きを読む」を 1 つ付ける */
-let cutoff = null;
-let unsure = false; // 音で読み上げを止めたが、言葉だったかがまだ分からない。物音だったら、止めた分を自動で読み直す
-function cut(list) {
-  if (!list.length) return;
-  for (const s of list) { clearTimeout(s.timer); s.classList.remove("now"); s.classList.add("cut"); spans.delete(s.num); }
-  if (cutoff) { cutoff.push(...list); if (cutoff.button.isConnected) list.at(-1).parentNode.append(cutoff.button); return follow(); }
-  const all = cutoff = [...list], b = document.createElement("button");
-  all.button = b; b.className = "more"; b.textContent = "▶ 続きを読む";
-  const resume = all.resume = async (first) => {
-    if (!on) return add("note", ELSEWHERE);
-    if (look) return add("note", "「こちらで使う」を押すと読めます");
-    if (quiet && !first) await setQuiet(false);
-    b.disabled = true; if (cutoff === all) cutoff = null;
-    for (const s of all) { spans.set(s.num, s); s.classList.remove("cut"); }
-    const r = await post("/api/read" + (first ? "?first" : ""), JSON.stringify(all.map((s) => s.num)));
-    if (r?.ok) return b.remove();
-    for (const s of all) { spans.delete(s.num); s.classList.add("cut"); }
-    if (r) { b.remove(); add("bad", "この続きは、もう読めません。"); } else b.disabled = false;
-  };
-  b.onclick = () => resume(false);
-  list[0].parentNode.append(b); follow();
-}
-const make = (tag, c = "") => { const e = document.createElement(tag); if (c) e.className = c; return e; };
-/** 行の中のマークダウン。HTML としては解釈しない */
-function inline(t, into) {
-  const re = /(`+)(.+?)\1|\*\*(.+?)\*\*|~~(.+?)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s）)」|]+)|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])/g;
-  let from = 0;
-  for (const m of t.matchAll(re)) {
-    into.append(t.slice(from, m.index)); from = m.index + m[0].length;
-    const [, , code, bold, del, label, href, url, em] = m;
-    const e = make(code ? "code" : bold ? "strong" : del ? "del" : em ? "em" : "a");
-    if (code) e.textContent = code; else if (url) e.textContent = url; else inline(bold ?? del ?? label ?? em, e);
-    if (href ?? url) { e.href = href ?? url; e.target = "_blank"; e.rel = "noopener noreferrer"; }
-    into.append(e);
-  }
-  into.append(t.slice(from)); return into;
-}
-const cells = (l) => l.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((x) => x.trim().replaceAll("\\|", "|"));
-/** マークダウンを画面の部品にする。改行はそのまま改行として出す */
-function markdown(text) {
-  const out = [], lines = text.split("\n");
-  let lists = []; // 開いている箇条書き（字下げの浅い順）
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i], item = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/.exec(l);
-    if (/^\s*([-*_]\s*){3,}$/.test(l)) { lists = []; out.push(make("hr")); continue; }
-    if (item) {
-      const depth = item[1].length, tag = item[3] ? "ol" : "ul";
-      while (lists.length && lists.at(-1).depth > depth) lists.pop();
-      if (lists.at(-1)?.depth === depth && lists.at(-1).el.localName !== tag) lists.pop();
-      if (!lists.length || lists.at(-1).depth < depth) {
-        const el = make(tag), up = lists.at(-1)?.el.lastElementChild;
-        if (up) up.append(el); else out.push(el);
-        lists.push({ depth, el });
-      }
-      const li = inline(item[4], make("li")); if (item[3]) li.value = item[3]; lists.at(-1).el.append(li); continue;
-    }
-    lists = [];
-    const fence = /^\s*(```|~~~)/.exec(l)?.[1];
-    if (fence) {
-      const pre = make("pre"), body = [];
-      while (++i < lines.length && !lines[i].trim().startsWith(fence)) body.push(lines[i]);
-      pre.textContent = body.join("\n"); out.push(pre); continue;
-    }
-    if (/^\s*\|/.test(l) && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i + 1] ?? "")) {
-      const box = make("div", "wide"), table = make("table"), align = cells(lines[i + 1]).map((x) => (/^:.*:$/.test(x) ? "center" : x.endsWith(":") ? "right" : ""));
-      const row = (line, tag) => { const tr = make("tr"); cells(line).forEach((c, n) => { const e = inline(c, make(tag)); e.style.textAlign = align[n] ?? ""; tr.append(e); }); table.append(tr); };
-      row(l, "th"); i++;
-      while (/^\s*\|/.test(lines[i + 1] ?? "")) row(lines[++i], "td");
-      box.append(table); out.push(box); continue;
-    }
-    const head = /^\s*#{1,6}\s+(.*)$/.exec(l);
-    if (head || l.trim()) out.push(inline(head ? head[1] : l, make("div", (head ? "h" : "line") + (i && !lines[i - 1].trim() ? " gap" : ""))));
-  }
-  return out;
-}
-/** 読み上げないもの。続けて来たら 1 つにまとめ、表などが途中まででも崩れないように全体を整え直す */
-function show(t, code, main) {
-  const c = main ? "m ai md" : code ? "m show code" : "m show md";
-  if (!t.trim() && shown?.className !== c) return;
-  if (shown?.className !== c) { const p = make("div", c); reply = null; put(p); shown = p; p.raw = t; } else shown.raw += "\n" + t;
-  if (code) shown.textContent = shown.raw; else shown.replaceChildren(...markdown(shown.raw));
-  follow();
-}
-/** 話し声が無いときの状態 */
-function rest() {
-  clearTimeout(idle);
-  if (draft && !draft.querySelector("span").textContent) unsketch(); // 言葉が無かった
-  if (!on) return;
-  if (document.querySelector(".ask:not(.held)")) state("ask", "許可の確認を待っています"); else if (nodes.length) state("speak", "話しています"); else if (busy) state("think", "考えています"); else if (look) state("mute", "見ているだけ"); else if (choosing) state("ask", "話す相手を選んでください"); else if (muted) state("mute", "マイクはオフ"); else state("listen", "聞いています");
-}
-/** 物音だけで言葉が無かったときは、サーバーから何も来ないので時間で戻す */
-function hearing(t, words) { state("hear", t); sketch(words); clearTimeout(idle); if (!talking) idle = setTimeout(rest, 8000); }
-
-const post = (path, body) => fetch(path, { method: "POST", headers: { "x-nrt": "1" }, body }).catch((e) => add("bad", "送れませんでした: " + e.message));
-function playing() { showStop(); ear?.postMessage({ playing: nodes.length > 0 }); if (document.body.dataset.state !== "hear") rest(); if (muted && !nodes.length && !waiting.length) ctx?.suspend(); }
-/** 音の出入り口。使っていない間は止めておく（動かしたままだと、機械がスリープしなくなる） */
-const audio = async () => { ctx ??= new AudioContext(); await ctx.resume(); return ctx; };
-/** 読んでいる間だけ出す、止めるボタン。Claude の作業は止めない */
-let hushing = false; // 押してから、サーバーが読み残しを捨て終わるまで。その間に届いた声は鳴らさない
-let gone = 0; // 文と文の間で消えたり出たりしないように、少し待ってから消す
-const isReading = () => nodes.length > 0 || waiting.length > 0;
-const hideStop = () => { clearTimeout(gone); gone = 0; $("reading").hidden = true; far(); };
-function showStop() {
-  if (!isReading()) { if (!gone && !$("reading").hidden) gone = setTimeout(hideStop, 1000); return; }
-  clearTimeout(gone); gone = 0;
-  if ($("reading").hidden) { $("reading").hidden = false; follow(); }
-}
-async function stopReading() { if ($("reading").hidden) return; hideStop(); hushing = true; unsure = false; cutoff = null; hush(); const r = await post("/api/hush"); if (!r?.ok) hushing = false; }
-$("stop").onclick = stopReading;
-/** 読み上げの音量。声かもしれない音がしたら、声だと分かるまで下げておく */
-let volume = null;
-function out() { if (!volume) { volume = ctx.createGain(); volume.connect(ctx.destination); } return volume; }
-const duck = (low) => volume?.gain.setTargetAtTime(low ? 0.25 : 1, ctx.currentTime, 0.04);
-function hush() {
-  duck(false); tellCut([...sounding]);
-  round++; at = 0; jobs = []; chain = Promise.resolve();
-  for (const n of nodes.splice(0)) { n.onended = null; n.stop(); }
-  cut(waiting.splice(0));
-  playing(); hideStop();
-}
-/** 読み上げの出来事を、聞いているほかのアプリ（口を動かすマスコットなど）に知らせる。いなければ何もしない */
-let listeners = false, turn = 0, playNo = 0, telling = Promise.resolve();
-const sounding = new Set(); // 知らせ始めて、まだ終わっていない再生の番号
-/** 順番が入れ替わらないように、1 つずつ送る。終わりの知らせが抜けないように、届かなければ 3 回まで送り直す */
-function tellSpeech(m) {
-  const body = JSON.stringify({ ...m, turn });
-  telling = telling.then(async () => { for (let i = 0; i < 3; i++) try { const r = await fetch("/api/speech", { method: "POST", headers: { "x-nrt": "1" }, body }); if (r.status < 500) return; throw r; } catch { await new Promise((ok) => setTimeout(ok, 300)); } });
-}
-/** 再生に番号を付ける。同じ文の読み直しも別の番号。画面を開き直しても重ならない */
-function opening() { if (!listeners) return 0; playNo = Math.max(playNo + 1, Date.now()); sounding.add(playNo); return playNo; }
-function tellCut(plays) { plays = plays.filter((p) => sounding.delete(p)); if (plays.length) tellSpeech({ t: "cut", plays, at: Date.now() + (ctx?.outputLatency || 0) * 1000 }); }
-/** AudioContext の時刻を、スピーカーから出る時刻（エポックからのミリ秒）に直す */
-function heardAt(t) {
-  const now = performance.now(), s = ctx.getOutputTimestamp?.(), fresh = s?.contextTime > 0 && Math.abs(now - s.performanceTime) < 200; // 止めていた後は、古い値が返ることがある
-  return Date.now() + (fresh ? s.performanceTime - now + (t - s.contextTime) * 1000 : (t - ctx.currentTime + (ctx.outputLatency || 0)) * 1000);
-}
-/** 16 bit・モノラルの WAV */
-function wav(pcm, rate) {
-  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2)), text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
-  text(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, pcm.length * 2, true);
-  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
-  return v.buffer;
-}
-/** kome-tts に作らせる。一つずつ頼み、割り込まれたら残りは頼まない */
-let worker = null, jobs = [], making = null, jobId = 0;
-function kome(text, speed) {
-  if (!worker) {
-    worker = new Worker("/voice.js", { type: "module" });
-    worker.onmessage = ({ data }) => { const j = making; making = null; if (data.error) j.no(new Error(data.error)); else j.ok(data); next(); };
-    worker.onerror = (e) => { worker.terminate(); worker = null; for (const j of [making, ...jobs.splice(0)]) j?.no(new Error(e.message || "声を作る部品を読み込めません")); making = null; };
-  }
-  return text == null ? null : new Promise((ok, no) => { jobs.push({ id: ++jobId, text, speed, ok, no }); next(); });
-}
-function next() { if (making || !jobs.length) return; making = jobs.shift(); worker.postMessage({ id: making.id, text: making.text, speed: making.speed }); }
-const samples = ({ pcm, rate }) => { if (!pcm.length) return null; const b = ctx.createBuffer(1, pcm.length, rate); b.copyToChannel(pcm, 0); return b; };
-function play(id, span, own) {
-  const mine = round, bytes = own ? kome(own.text, own.speed) : fetch("/api/audio?id=" + id).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
-  const no = opening(); // 知らせる再生の番号。聞いている相手がいなければ 0
-  if (no && !own) tellSpeech({ t: "made", play: no, id });
-  // 画面で作った声は、できたら上げる。再生は待たせない
-  bytes.then((got) => { if (no && own && sounding.has(no) && got.pcm.length) return fetch(`/api/speech-sound?play=${no}&id=${id}&turn=${turn}`, { method: "POST", headers: { "x-nrt": "1" }, body: wav(got.pcm, got.rate) }); }).catch(() => {});
-  waiting.push(span); showStop();
-  const finish = () => { clearTimeout(span.timer); span.classList.remove("now"); waiting = waiting.filter((x) => x !== span); showStop(); };
-  chain = chain.then(async () => {
-    const got = await bytes;
-    if (mine !== round) return;
-    await audio();
-    if (mine !== round) return;
-    const buffer = own ? samples(got) : await ctx.decodeAudioData(got);
-    if (mine !== round) return;
-    if (!buffer) { tellCut([no]); return finish(); }
-    const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(out());
-    at = Math.max(at, ctx.currentTime + 0.05); n.start(at);
-    if (sounding.has(no)) tellSpeech({ t: "scheduled", play: no, id, at: heardAt(at) });
-    span.timer = setTimeout(() => span.classList.add("now"), (at - ctx.currentTime) * 1000);
-    at += buffer.duration;
-    nodes.push(n); playing(); n.onended = () => { if (sounding.delete(no)) tellSpeech({ t: "ended", play: no }); finish(); nodes = nodes.filter((x) => x !== n); playing(); };
-  }).catch((e) => { tellCut([no]); finish(); if (mine === round) add("bad", "鳴らせませんでした: " + e.message); });
-}
-/** 道具の印。画像が無ければ頭文字にする。Herdr Core は Herdr と同じ絵なので、「C」を重ねて見分ける */
-function mark(i, tool) {
-  const letter = { Herdr: "H", "Herdr Core": "HC", Rex: "R", tmux: "T" }[tool] ?? "·", src = { Herdr: "/icon/herdr", "Herdr Core": "/icon/herdr", Rex: "/icon/rex" }[tool];
-  if (!src || missing.has(src)) { i.textContent = letter; return; }
-  const img = make("img"); img.src = src; img.alt = ""; img.onerror = () => { missing.add(src); i.className = ""; i.textContent = letter; };
-  i.className = "pic"; i.append(img); if (tool === "Herdr Core") { const c = make("b"); c.textContent = "C"; i.append(c); }
-}
-const missing = new Set();
-/** 話す相手の一覧。1 つだけで、それを選んでいるなら出さない */
-let aim = null; // 一覧で押したが、まだ切り替わっていない相手。ここから話し始めた声は、この相手に届ける
-let client, choosing = false; // 今、会話を出している相手
-let presses = 0; // 一覧を押した回数。後から押したものがあれば、前の結果は使わない
-let look = false; // 会話を見ているだけで、話せないか
-function who(items, hosts = [], only = false) {
-  const now = items.find((x) => x.current); look = only && !!now;
-  $("write").hidden = look; $("look").hidden = !look; $("look").querySelector("span").textContent = now?.elsewhere ? "ほかの画面で使っています" : "見ているだけです";
-  $("look").querySelector("button").onclick = async () => { const r = await post("/api/select?take=1&client=" + now.client); if (r && !r.ok) add("bad", "移せませんでした。もう一度押してください。"); if (!on) peek(); };
-  choosing = !items.some((x) => x.current);
-  $("who").hidden = items.length === 1 && !choosing && !hosts.length;
-  if (!items.length && !hosts.length) return $("who").replaceChildren("つながっている claude がありません。Herdr・Rex・tmux の中で claude を起動してください");
-  // 端末の道具ごとにまとめ、頭文字の印を 1 つだけ付ける
-  const byTool = (items) => Object.entries(Object.groupBy(items, (x) => x.tool)).map(([tool, list]) => { const g = make("span", "group"), i = make("i"); mark(i, tool); i.title = tool; i.dataset.tool = tool; i.setAttribute("role", "img"); i.setAttribute("aria-label", tool); g.setAttribute("role", "group"); g.setAttribute("aria-label", tool); g.append(i, ...list.map((x) => {
-    const b = make("button", x.ask ? "ask-me" : ""), mark = x.ask ? "許可待ち" : x.unread ? "返事あり" : x.working ? "作業中" : "";
-    b.textContent = x.name; b.title = x.title + (x.elsewhere ? "\nほかの画面で使っています" : "");
-    // 様子は、幅が変わって行が折り返さないように、角に重ねた印で出す
-    if (mark) { const m = make("span", "badge"); m.dataset.is = x.ask ? "ask" : x.unread ? "new" : "work"; m.title = mark; m.setAttribute("role", "img"); m.setAttribute("aria-label", mark); m.style.animationDelay = -(performance.now() % 1000) + "ms"; b.append(m); } // 一覧を作り直しても、回る印が止まって見えないように
-    if (x.elsewhere) b.classList.add("lent"); b.setAttribute("aria-pressed", x.current);
-    b.onclick = async () => {
-      if (on && x.client !== client) { ear?.postMessage({ split: true }); aim = x.client; } else aim = null; const n = ++presses; const r = await post("/api/select?client=" + x.client); if (n !== presses) return; if (!r?.ok) aim = null; if (r?.status === 409) return add("bad", "選べませんでした。もう一度押してください。"); if (r && !r.ok) return add("bad", "この相手は、もう終わっています。"); if (r && !on) { clear(); client = undefined; await loadPast(); peek(); } };
-    return b;
-  })); return g; });
-  // ほかの機械の中継が使っているときは、譲ってもらうボタンを出す
-  const take = (path) => { const b = make("button"); b.textContent = "こちらで使う"; b.onclick = async () => { b.disabled = true; await post(path); if (!on) peek(); }; return b; };
-  // 別の機械は、名前を付けて後ろに並べる
-  $("who").replaceChildren(...byTool(items.filter((x) => !x.host)), ...hosts.map((h) => {
-    const box = make("span", "host" + (h.up ? "" : " down")), name = make("b"); name.textContent = h.name; box.append(name); box.setAttribute("role", "group"); box.setAttribute("aria-label", h.name);
-    const mine = items.filter((x) => x.host === h.name);
-    if (mine.length) box.append(...byTool(mine)); else { const t = make("small"); t.textContent = h.up ? "claude なし" : h.busy ? "ほかの機械で使っています" : "つながっていません"; box.title = h.why; box.append(t); if (h.busy) box.append(take("/api/take?host=" + encodeURIComponent(h.name))); }
-    return box;
-  }));
-  busy = items.find((x) => x.current)?.working ?? false;
-  if (document.body.dataset.state !== "hear") rest();
-}
-/** ほかの画面で使っている間も、一覧と返事を見られるようにする。この画面で使っている間は、サーバーから届く */
-async function peek() {
-  if (on || document.hidden) return;
-  const all = await fetch("/api/list").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!all || on) return;
-  const { items, hosts } = all; who(items, hosts, all.look);
-  const now = items.find((x) => x.current); if (!now) return;
-  const fresh = said && (said.client !== now.client || said.n !== now.said); said = { client: now.client, n: now.said };
-  if (!fresh) return;
-  const past = await fetch("/api/history?client=" + now.client).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (past && !on && past.client === now.client) relay(past);
-}
-let said = null; // 声を止めている間に、画面に出し終えた発言の数
-/** 会話を出し直す。前のほうを読んでいるときは、その場所を動かさない */
-function relay(past) {
-  const log = $("log"), top = log.scrollTop, below = log.scrollHeight - top - log.clientHeight > 80;
-  clear(); client = past.client; lay(past.items); if (below) log.scrollTop = top;
-}
-setInterval(peek, 2000); peek();
-/** 会話の表示を空にする。別の相手の会話を出す前に使う */
-function clear() {
-  unsketch(); spans.clear(); hush(); cutoff = reply = shown = null; $("list").replaceChildren(); far();
-}
-/** 許可の確認を画面に出してよいか。画面を見ているか、マイクが入っているときだけにする */
-const tellWatch = () => { if (on) fetch("/api/watch?on=" + (document.hidden && muted ? 0 : 1), { method: "POST", headers: { "x-nrt": "1" } }).catch(() => {}); };
-const got = {
-  list: (m) => who(m.items, m.hosts, m.look),
-  away: () => { unqueue(); unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); },
-  switch: (m) => { clear(); client = m.client; aim = null; lay(m.items); rest(); },
-  gone: (m) => { client = aim = null; // 同じ番号が別の claude に使われても、そこには届けない
-    unqueue();    unsketch(); cut([...spans.values()]); hush(); for (const c of document.querySelectorAll(".ask")) c.remove(); add("note", m.cut ? "機械との接続が切れました。つながり次第、この相手に戻ります" : "この Claude Code は終わりました"); },
-  nobody: () => { state("bad", look ? "「こちらで使う」を押すと話せます" : "上の一覧で、話す相手を選んでください"); clearTimeout(idle); idle = setTimeout(rest, 4000); },
-  // つなぎ直したら、サーバーがまだ覚えている確認だけを残す
-  ready: (m) => { keyed = m.key !== false; if (m.version) $("version").textContent = "nrt " + m.version; if (client !== undefined && client !== m.client) clear(); client = m.client; unsketch(); if (m.items) relay(m); else cut([...spans.values()]); const old = [...document.querySelectorAll(".ask")]; setTimeout(() => { for (const c of old) c.remove(); far(); rest(); }, 1000); tellQuiet(); tellCareful(); tellWatch(); setVoice(); loadPast(); rest(); },
-  cancelled: () => { dropped ||= talking; unsketch(); add("note", "（取り消しました）"); rest(); },
-  noise: () => { if (talking || !unsure) return; unsure = false; if (!quiet) cutoff?.resume(true); rest(); },
-  heard: (m) => hearing("聞き取り中", m.text),
-  waiting: (m) => { hearing("続きを待っています", m.text); clearTimeout(idle); },
-  other: (m) => { busy = true; add(m.note ? "note" : m.pasted ? "me pasted" : "me", m.text); rest(); }, // 端末やほかの画面で入力した言葉。話している途中の文字は消さない
-  sent: (m) => { unsketch(); const note = /^（.*）$/.test(m.text); busy = m.text !== "（止めました）"; const p = add(note ? "note" : "me", m.text); for (const x of m.pastes ?? []) put(pasted(x), p); if (m.queued && !note) waitTurn(p); rest(); },
-  spend: showSpend,
-  line: (m) => { $("line").textContent = m.text; follow(); },
-  session: loadPast,
-  pastes: (m) => tray(m.items),
-  now: () => { unsketch(); unqueue(); rest(); },
-  ignored: (m) => {
-    unsketch();
-    const p = add("note", m.id ? "" : "渡さなかった言葉: " + m.text);
-    if (m.id) {
-      const b = document.createElement("button"); b.className = "m note pass"; b.textContent = "渡さなかった言葉: " + m.text + "（押すと渡す）";
-      b.onclick = async () => {
-        b.disabled = true;
-        const r = await post("/api/pass?id=" + m.id);
-        if (r?.ok) b.textContent = "後から渡した言葉: " + m.text; else if (r) add("bad", "もう渡せません。もう一度話してください。"); else b.disabled = false;
-      };
-      put(b, p);
-    }
-    rest();
-  },
-  ask: (m) => { ask(m); if (document.body.dataset.state !== "hear") rest(); },
-  answered: (m) => { unsketch(); busy = m.busy || busy; settle(m.id, m.text); rest(); },
-  message: () => { reply = shown = null; },
-  text: (m) => { const s = sentence(m.text); s.num = m.id; spans.set(m.id, s); },
-  cut: (m) => cut(m.ids.map((id) => spans.get(id)).filter(Boolean)),
-  hush: () => { unsure = false; cutoff = null; hush(); },
-  listeners: (m) => { if (!m.on || m.turn !== turn) sounding.clear(); listeners = m.on; turn = m.turn; },
-  hushed: () => { hushing = false; },
-  show: (m) => show(m.text, m.code, m.main),
-  say: (m) => {
-    if (quiet && !spans.has(m.id)) return; // 止める前に作っていた声
-    const s = spans.get(m.id) ?? sentence(m.text); s.num = m.id; spans.delete(m.id);
-    if (talking || hushing) cut([s]); else play(m.id, s, m.speed && m); // 話し始めと行き違いで届いた声は鳴らさない
-  },
-  done: () => { unqueue(); busy = false; playing(); },
-  error: (m) => { add("bad", m.text); rest(); },
-  taken: () => stop(),
-};
-/** 貼った画像・文章。次に渡す言葉に付くまで、下の欄に小さく出す */
-function pasted({ id, text, name }) {
-  if (name) { const e = make("span", "clip file"); e.textContent = name; e.title = name; return e; }
-  if (text != null) { const e = make("span", "clip"); e.textContent = text; e.title = text; return e; }
-  const i = document.createElement("img"); i.src = "/api/image?id=" + id; i.alt = "貼った画像"; i.onload = follow; return i;
-}
-function tray(items) {
-  $("tray").hidden = !items.length;
-  $("tray").replaceChildren(...items.map((it) => {
-    const d = document.createElement("div"), x = document.createElement("button"); x.textContent = "×"; x.title = "これを渡さない"; x.setAttribute("aria-label", x.title);
-    x.onclick = () => { x.disabled = true; post("/api/detach?id=" + it.id); };
-    d.append(pasted(it), x); return d;
-  }), "次に話すか、文字で送ると、一緒に渡します。このまま「送る」でも渡せます");
-}
-async function paste(e, data) {
-  const to = client; // 送っている間に切り替えても、貼ったときの相手に付ける
-  const text = data?.getData("text/plain") ?? "";
-  if (e.target === $("words") && !data?.files?.length && !(on && text.trim().includes("\n"))) return; // 入力欄への短い文は、そのまま入れる。何行もある文章は、行が崩れないように添付にする
-  const folders = [...(data?.items ?? [])].some((x) => x.webkitGetAsEntry?.()?.isDirectory);
-  let files = [...(data?.files ?? [])];
-  // 表計算などは文章と画像の両方が来るので、文章を使う。ファイルをコピーしたときの文章は、ファイル名だけなので使わない
-  if (e.type === "paste" && text.trim() && files.every((f) => f.type.startsWith("image/")) && !files.some((f) => text.includes(f.name))) files = [];
-  if (!files.length && !text.trim()) return;
-  e.preventDefault();
-  if (folders) return add("bad", "フォルダーは渡せません。中のファイルを選んでください。");
-  if (files.length) return attach(files, to);
-  if (!on) return add("note", ELSEWHERE);
-  const r = await post("/api/attach?kind=text&client=" + to, text); if (r && !r.ok) add("bad", "文章を渡せませんでした（20 MB まで）。");
-}
-async function attach(files, to = client) {
-  if (!on) return add("note", ELSEWHERE);
-  for (const f of files) {
-    if (f.size > 20e6) { add("bad", f.name + " は大きすぎて渡せません（20 MB まで）。"); continue; }
-    const r = await post(`/api/attach?client=${to}&name=${encodeURIComponent(f.name)}`, f);
-    if (r && !r.ok) add("bad", f.name + (r.status === 415 ? " は空なので渡せません。" : " を渡せませんでした。"));
-  }
-}
-/** 文字で送る。渡せなかったら、打った文を残す */
-$("write").onsubmit = async (e) => {
-  e.preventDefault();
-  const text = $("words").value; if ((!text.trim() && $("tray").hidden) || $("send").disabled) return;
-  if (!client) return add("bad", "上の一覧で、送る相手を選んでください。");
-  $("send").disabled = true; hush(); showHint(false);
-  const r = await post("/api/type?client=" + client, text); $("send").disabled = false;
-  if (r?.ok) { if ($("words").value === text) $("words").value = ""; if (!on && text.trim()) add("me", text.trim()); }
-  else if (r) add("bad", r.status === 409 ? "この相手は、もう終わっています。" : "送れませんでした。端末で確認待ちになっていないか、見てください。");
-};
-$("words").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("write").requestSubmit(); } }; // 変換の確定の Enter では送らない
-$("file").onclick = () => $("pick").click();
-$("pick").onchange = async () => { const files = [...$("pick").files]; $("pick").value = ""; await attach(files); };
-addEventListener("paste", (e) => paste(e, e.clipboardData));
-addEventListener("dragover", (e) => e.preventDefault());
-addEventListener("drop", (e) => { e.preventDefault(); paste(e, e.dataTransfer); });
-/** 作業中に話した言葉。順番を待たずに渡すボタンを付ける */
-function waitTurn(p) {
-  const to = client, b = document.createElement("button"); b.className = "now"; b.textContent = "順番待ち・今すぐ渡す";
-  b.onclick = async () => { b.disabled = true; const r = await post("/api/now?client=" + to); if (r && !r.ok) add("bad", "すぐには渡せませんでした。順番が来たら渡ります。"); if (!r?.ok) b.disabled = false; };
-  put(b, p);
-}
-const unqueue = () => { for (const b of document.querySelectorAll("button.now")) b.remove(); };
-const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
-function showSpend(m) { $("spend").hidden = false; $("spend").textContent = `この会話 ${usd(m.session)}・今日 ${usd(m.today)}`; }
-/** 声を選ぶ。VOICEVOX は、この機械で動いているときだけ出す */
-async function setVoice() {
-  const v = $("voice").value, r = on ? await post("/api/voice?name=" + v) : { ok: true };
-  if (r && !r.ok) { add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。"); $("voice").value = "kome"; post("/api/voice?name=kome"); }
-}
-let keyed = true; // 外の API の鍵があるか。無ければ、この Mac の中だけでする
-const how = () => (keyed ? localStorage.getItem("careful") ?? "0" : "mac"), judging = () => (keyed ? localStorage.getItem("judge") ?? "jev" : "shape"), careful = () => how() !== "0"; // "0" 節約、"1" ていねい、"mac" この Mac で
-const tellCareful = () => { if (on) { post("/api/careful?on=" + how()); post("/api/judge?by=" + judging()); } };
-const showHow = () => {
-  for (const [name, now] of [["careful", how()], ["judge", judging()]]) for (const x of document.getElementsByName(name)) { x.checked = x.value === now; x.disabled = !keyed && !x.checked; }
-  $("where").textContent = (how() === "mac" ? "声は、この Mac から出ません。" : "話した声は、外（Vercel・Microsoft）に送って文字にします。") + (judging() === "jev" ? "文字にした言葉は、言い終わりの判定のために外（Vercel）に送ります。" : "") + (keyed ? "" : "ほかを選ぶには、端末で nrt key と打って、API キーを登録してください。");
-};
-for (const x of document.querySelectorAll("[name=careful],[name=judge]")) x.onchange = () => { localStorage.setItem(x.name, x.value); showHow(); tellCareful(); };
-$("gear").onclick = () => { showHow(); $("settings").showModal(); };
-for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // 外側を押しても閉じる
-$("voice").onchange = () => { localStorage.setItem("voice", $("voice").value); setVoice(); };
-$("voice").disabled = true;
-fetch("/api/voices").then((r) => r.json()).then((v) => {
-  $("on-mac").hidden = !v.mac && how() !== "mac";
-  if (!v.voicevox) return;
-  $("voice").add(new Option("VOICEVOX:ずんだもん", "voicevox")); $("voice").disabled = false;
-  if (localStorage.getItem("voice") === "voicevox") { $("voice").value = "voicevox"; if (on) setVoice(); }
-}).catch(() => {});
-/** 前の会話を並べる。もう何か話していたら出さない */
-let loading = false;
-async function loadPast() {
-  const empty = () => !$("list").querySelector(".me,.ai");
-  if (loading || !empty()) return;
-  loading = true;
-  const past = await fetch("/api/history?client=" + (client ?? "")).then((r) => r.json()).catch(() => null);
-  loading = false;
-  if (!past || !empty() || (client !== undefined && client !== past.client)) return; // 読んでいる間に切り替わった
-  client = past.client; lay(past.items);
-}
-function lay(items) {
-  if (!items.length) return;
-  for (const x of items) {
-    reply = shown = null;
-    if (x.note) add("note", x.note);
-    else if (x.ai) for (const y of x.ai) { if (typeof y === "string") sentence(y); else show(y.show, y.code, y.main); }
-    else { const p = add(x.pasted ? "me pasted" : "me", x.me); for (const y of x.pastes) put(pasted(y), p); }
-  }
-  add("note", "ここまでが前の会話"); $("log").scrollTop = $("log").scrollHeight;
-}
-loadPast();
-// 話し始める前から見られるようにする
-fetch("/api/spend").then((r) => r.json()).then(showSpend).catch(() => {});
-$("spend").onclick = async () => {
-  const r = await fetch("/api/spend").catch(() => null); if (!r?.ok) return add("bad", "金額を読めませんでした。");
-  const s = await r.json(); showSpend(s);
-  const el = (tag, t) => { const e = document.createElement(tag); e.textContent = t; return e; };
-  $("stats").querySelector("dl").replaceChildren(...[["この会話", usd(s.session)], ["今日", usd(s.today)], ["直近 24 時間", `${usd(s.last24h)} / 上限 ${usd(s.limit)}`], ["これまで全部", usd(s.total)]].map(([k, v]) => { const d = document.createElement("div"); d.append(el("dt", k), el("dd", v)); return d; }));
-  $("stats").querySelector("tbody").replaceChildren(...s.days.map((d) => { const tr = document.createElement("tr"); tr.append(...[d.day, usd(d.hear), usd(d.judge), usd(d.hear + d.judge), d.count, d.seconds ? (d.seconds / 60).toFixed(1) + " 分" : "—"].map((t) => el("td", t))); return tr; }));
-  $("stats").showModal();
-};
-const cardOf = (id) => $("list").querySelector(`[data-id="${id}"]`);
-/** 答えた確認は、その場所で 1 行にする */
-function settle(id, text) {
-  const c = cardOf(id); if (!c) return add("note", text);
-  const p = document.createElement("p"); p.className = "m note"; p.textContent = text + " " + c.dataset.what; c.replaceWith(p); follow();
-}
-/** 許可の確認。会話の中に置き、保留になっても同じ場所で後から答えられる */
-function ask(m) {
-  const c = document.createElement("div"), b = document.createElement("b"), pre = document.createElement("pre"), row = document.createElement("div");
-  c.className = "ask" + (m.held ? " held" : ""); c.dataset.id = m.id; c.dataset.what = m.tool + ": " + m.text.replace(/\s+/g, " ").slice(0, 60);
-  b.textContent = (m.held ? "保留中: " : "許可しますか？ ") + m.tool; pre.textContent = m.text; pre.tabIndex = 0;
-  const buttons = [["断る", 0], ["許可", 1]].map(([t, allow]) => {
-    const x = document.createElement("button"); x.textContent = t; x.disabled = true;
-    x.onclick = async () => {
-      for (const y of buttons) y.disabled = true;
-      const r = await post(`/api/answer?id=${m.id}&allow=${allow}`);
-      if (r?.ok) return;
-      if (r) { settle(m.id, "（もう終わった確認）"); rest(); } else for (const y of buttons) y.disabled = false;
-    };
-    setTimeout(() => { x.disabled = false; }, 700); // 出た瞬間の押し間違いを防ぐ
-    return x;
-  });
-  row.append(...buttons); c.append(b, pre, row);
-  const old = cardOf(m.id);
-  if (old) old.replaceWith(c); else { reply = shown = null; put(c); }
-  follow();
-}
-/** 丸の大きさで、マイクに声が入っていることを見せる */
-function level() {
-  if (!meter) return document.body.style.removeProperty("--level");
-  const a = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(a);
-  document.body.style.setProperty("--level", Math.min(1.6, 0.8 + Math.sqrt(a.reduce((n, x) => n + x * x, 0) / a.length) * 8).toFixed(2));
-  requestAnimationFrame(level);
-}
-/** 話した一区切りを送る。始まりと同じ番号を付けて、話し始めたときの相手に届くようにする */
-let utter = "";
-let brief = ""; // 読み上げ中の、短い声か通知音の番号
-async function send(blob, u = utter) { const r = await post("/api/segment?u=" + u, blob); if (r?.status === 409) add("bad", "つなぎ直した直後だったので、渡せませんでした。もう一度話してください。"); }
-let worklet = null, micId = 0;
-/** 話している途中の言葉を捨てる。まだ話していたら、そのひと続きが終わるまで捨てる */
-let dropped = false;
-let nextPeek = 0; // 話し続けている間は、途中の声も送って文字を出す。次に送る長さ（32 ms ごとの数）。初めは 2.5 秒、後は 3 秒ごとで、長くなるほど間をあける
-function cancel() { if (!draft && !talking) return; dropped = talking; unsketch(); pcm = []; unsure = false; post("/api/cancel"); }
-addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing && !document.querySelector("dialog[open]")) { if (draft || talking) cancel(); else stopReading(); } });
-/** 声を見分ける別スレッド。用意ができるまで待つ */
-let ear = null, earReady = null;
-const listen = () => earReady ??= new Promise((ok, no) => {
-  const fail = (text) => { ear?.terminate(); ear = earReady = null; no(new Error(text)); };
-  ear = new Worker("/ear.js", { type: "module" });
-  ear.onerror = (e) => { fail(e.message || "声を見分ける部品を読み込めません"); if (!muted) { setMic(false); add("bad", "声を見分ける部品が止まりました。マイクを入れ直してください。"); } };
-  ear.onmessage = ({ data }) => {
-    if (data.type === "ready") return ok();
-    if (data.type === "error") return fail(data.text);
-    if (!mic || data.n !== micId) return; // 止めた後に届いた分は使わない
-    if (data.type === "sound") { pcm.push(data.pcm); if (careful() && !brief && !dropped && pcm.length >= nextPeek) { nextPeek = pcm.length + Math.max(94, pcm.length >> 2); fetch("/api/partial?u=" + utter, { method: "POST", headers: { "x-nrt": "1" }, body: new Blob(pcm) }).catch(() => {}); } return; }
-    if (data.type === "maybe") return void duck(true);
-    if (data.type === "brief") { talking = false; brief = crypto.randomUUID(); pcm = []; return; }
-    if (data.type === "end" && brief) { // 読み上げは続けたまま聞き取る。言葉だったら、サーバーが hush を返す
-      const u = brief, blob = new Blob(pcm), r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; brief = ""; pcm = []; duck(false);
-      return void post(`/api/start?brief&u=${u}&client=${aim ?? client}&reading=${r}`).then(() => send(blob, u));
-    }
-    if (data.type === "start") { talking = true; dropped = false; pcm = []; nextPeek = 78; if (!unsure) cutoff = null; unsure = true; const r = waiting.find((s) => s.classList.contains("now"))?.num ?? ""; hush(); post(`/api/start?u=${utter = crypto.randomUUID()}&client=${aim ?? client}&reading=${r}`); hearing("聞き取り中"); clearTimeout(idle); }
-    else if (dropped) { talking = dropped = false; pcm = []; rest(); }
-    else { talking = false; send(new Blob(pcm)); pcm = []; hearing("聞き取り中"); }
-  };
-});
-async function openMic() {
-  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  await audio(); await (worklet ??= ctx.audioWorklet.addModule("/mic.js").catch((e) => { worklet = null; throw e; }));
-  if (!on) return closeMic();
-  await listen(); if (!on) return closeMic();
-  mic = new AudioWorkletNode(ctx, "mic");
-  const { port1, port2 } = new MessageChannel();
-  mic.port.postMessage({ to: port1 }, [port1]); ear.postMessage({ from: port2, n: ++micId, playing: nodes.length > 0 }, [port2]);
-  const source = ctx.createMediaStreamSource(stream);
-  source.connect(mic);
-  meter = ctx.createAnalyser(); meter.fftSize = 512; source.connect(meter); level();
-}
-/** マイクそのものを閉じる。話している途中の分は送らずに捨てる */
-function closeMic() {
-  for (const t of stream?.getTracks() ?? []) t.stop();
-  mic?.disconnect(); ear?.postMessage({ stop: true }); stream = mic = meter = undefined; pcm = []; brief = ""; duck(false);
-  if (talking) { talking = false; unsure = false; send(new Blob()); } // 「話し中」をサーバーに解かせる
-}
-/** マイクの入・切。切っている間も、返事の表示と読み上げは続く。次に開いたときも覚えている */
-async function setMic(want) {
-  if ($("mute").disabled || want === !muted) return;
-  $("mute").disabled = true;
-  if (!want) { muted = true; closeMic(); }
-  else try { await openMic(); muted = !mic; } catch (e) { closeMic(); add("bad", "マイクを使えませんでした: " + e.message); }
-  $("mute").disabled = false; showMute(); tellWatch(); awake(); playing();
-}
-$("mute").onclick = async () => { const want = muted; await setMic(want); if (want === !muted) localStorage.setItem("mic", want ? "1" : "0"); };
-/** 前にマイクを入れていたら、押さなくても入れる。見えていないタブでは、見えるまで待つ */
-async function recallMic() {
-  if (!on || !muted || document.hidden || localStorage.getItem("mic") !== "1") return;
-  const p = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
-  if (p?.state !== "granted") return;
-  // ブラウザが、画面にさわるまで音を扱わせないことがある。そのときは、最初にさわったときに入れる
-  if (await Promise.race([audio(), new Promise((ok) => setTimeout(ok, 1000))])) await setMic(true);
-}
-/** マイクが入っている間は、画面を消さない */
-async function awake() {
-  if (muted) { wake?.release(); wake = undefined; }
-  else if (!document.hidden && (!wake || wake.released)) wake = await navigator.wakeLock?.request("screen").catch(() => {});
-}
-document.addEventListener("visibilitychange", () => { tellWatch(); awake(); recallMic(); });
-const ICON = { // 切のときは、斜めの線を重ねる
-  マイク: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>',
-  読み上げ: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>',
-};
-/** 入・切を見せるボタン。絵だけなので、名前は読み上げソフトと吹き出しに出す */
-function toggle(b, name, on) { b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}${on ? "" : '<path d="M4 3.5l16 17"/>'}</svg>`; b.title = `${name} ${on ? "入" : "切"}（押すと${on ? "止める" : "使う"}）`; b.setAttribute("aria-label", name); b.setAttribute("aria-pressed", on); b.classList.toggle("off", !on); }
-/** 開いてから一度もマイクを入れず、文字も送っていない間は、話した言葉が出る場所で、切れていることを知らせる */
-let hint = false;
-function showHint(want = hint) { hint = want; $("hint").hidden = !(hint && on && muted); follow(); }
-$("hint").onclick = () => $("mute").click();
-function showMute() { if (!muted) hint = false; showHint(); toggle($("mute"), "マイク", !muted); }
-/** 読み上げだけ止める。返事は読むための書き方で、全部画面に出る。次に開いたときも覚えている。
-    ブラウザは、画面を一度さわるまで音を鳴らせないので、それまでは止めておく */
-const wantsVoice = () => localStorage.getItem("quiet") !== "1";
-let quiet = !wantsVoice() || !navigator.userActivation?.hasBeenActive;
-const tellQuiet = () => post("/api/quiet?on=" + (quiet ? 1 : 0));
-function showQuiet() { toggle($("quiet"), "読み上げ", !quiet); }
-async function setQuiet(want) {
-  $("quiet").disabled = true;
-  const r = await post("/api/quiet?on=" + (want ? 1 : 0));
-  $("quiet").disabled = false;
-  if (!r?.ok) { if (r) add("bad", "読み上げを切り替えられませんでした。"); return; }
-  quiet = want; showQuiet();
-  if (quiet) { for (const s of waiting.splice(0)) { clearTimeout(s.timer); s.classList.remove("now"); } spans.clear(); hush(); }
-  else if ($("voice").value === "kome") kome();
-}
-$("quiet").onclick = () => { localStorage.setItem("quiet", quiet ? "0" : "1"); setQuiet(!quiet); };
-for (const type of ["pointerup", "keydown"]) addEventListener(type, function first(e) {
-  if (!navigator.userActivation?.hasBeenActive) return;
-  removeEventListener(type, first);
-  if (!$("mute").contains(e.target)) recallMic();
-  if (on && quiet && wantsVoice() && !$("quiet").contains(e.target)) setQuiet(false);
-});
-const buttons = (use) => { $("mute").hidden = $("quiet").hidden = $("file").hidden = !use; $("go").hidden = use; showMute(); showQuiet(); };
-/** サーバーにつなぐ。使える画面は 1 つだけで、後から開いたほうが使う */
-function start() {
-  on = true; buttons(true); state("think", "つないでいます"); recallMic().then(() => showHint(muted));
-  live = new EventSource("/api/live");
-  live.onmessage = (e) => { const m = JSON.parse(e.data); if (["heard", "sent", "ignored", "error", "nobody", "switch", "gone", "ready"].includes(m.type)) unsure = false; got[m.type]?.(m); };
-  live.onerror = () => state("bad", live?.readyState === 2 ? "つながりません。画面を開き直してください" : "つなぎ直しています（nrt のサーバーが止まっているかもしれません）");
-}
-/** ほかの画面が使い始めた */
-function stop() {
-  on = busy = choosing = false; muted = true; aim = null; live?.close(); live = undefined;
-  tray([]); closeMic(); awake(); unsketch(); cut([...spans.values()]); for (const c of document.querySelectorAll(".ask")) c.remove(); hush();
-  buttons(false); state("off", "ほかの画面で使っています"); said = null; peek();
-}
-$("go").onclick = start;
-start();
-</script></body></html>
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>nrt — 声で Claude Code</title>
+  <link rel="stylesheet" href="/style.css" />
+  <body data-state="off">
+    <nav id="who" aria-label="話す相手" hidden></nav>
+    <div id="view">
+      <main id="log">
+        <div id="list"></div>
+        <div id="reading" hidden>
+          <button id="stop" title="今の返事の読み上げを止める（Esc）">■ 読むのを止める</button>
+        </div>
+        <div id="hint" hidden>
+          <button>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" /></svg
+            >マイクをオンにする
+          </button>
+        </div>
+      </main>
+      <div id="float"><button id="toask" hidden></button><button id="down" hidden>↓ 最新へ</button></div>
+    </div>
+    <footer>
+      <div id="tray" hidden></div>
+      <form id="write">
+        <button
+          id="file"
+          type="button"
+          title="ファイルを添付（ドラッグでも渡せます）"
+          aria-label="ファイルを添付"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"
+            />
+          </svg></button
+        ><input id="pick" type="file" multiple hidden /><textarea
+          id="words"
+          rows="1"
+          aria-label="文字で送る"
+          placeholder="文字で送る（Enter で送信）"
+        ></textarea
+        ><button id="send">送る</button>
+      </form>
+      <div id="look" hidden><span></span><button>こちらで使う</button></div>
+      <div id="bar">
+        <div id="orb" aria-hidden="true"><i></i></div>
+        <div id="text"><div id="state" role="status">つないでいます</div></div>
+        <button id="gear" title="設定" aria-label="設定">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+            <circle cx="15" cy="7" r="2" />
+            <circle cx="9" cy="17" r="2" />
+          </svg></button
+        ><button id="quiet" hidden></button><button id="mute" hidden></button
+        ><button id="go" hidden>この画面で使う</button>
+      </div>
+      <small><span id="line"></span><button id="spend" hidden></button></small>
+    </footer>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">設定</h2>
+      <fieldset>
+        <legend>聞き取り</legend>
+        <label
+          ><input type="radio" name="careful" value="0" /><span
+            ><b>節約</b><small>息つぎごとに文字にする。1 時間に 0.03 ドルほど</small></span
+          ></label
+        >
+        <label
+          ><input type="radio" name="careful" value="1" /><span
+            ><b>ていねい</b
+            ><small
+              >話している途中から文字を出し、息つぎの後は前の声とつなげて聞き直す。1 時間に 0.1〜0.2 ドルほど</small
+            ></span
+          ></label
+        >
+        <label id="on-mac" hidden
+          ><input type="radio" name="careful" value="mac" /><span
+            ><b>この Mac で</b><small>声を外に送らずに文字にする。速くて無料。雑音には少し弱い</small></span
+          ></label
+        >
+      </fieldset>
+      <fieldset>
+        <legend>言い終わりの判定</legend>
+        <label
+          ><input type="radio" name="judge" value="jev" /><span
+            ><b>くわしく</b
+            ><small>言葉の中身で決める。そばの人の声も、いくらか見分ける。1 回 0.00001 ドルほど</small></span
+          ></label
+        >
+        <label
+          ><input type="radio" name="judge" value="shape" /><span
+            ><b>かんたん</b><small>言葉の終わり方と、間の長さで決める。外に送らず、無料</small></span
+          ></label
+        >
+        <p class="dim" id="where"></p>
+      </fieldset>
+      <fieldset>
+        <legend>読み上げの声</legend>
+        <select id="voice" aria-label="読み上げの声">
+          <option value="kome">kome-tts</option>
+        </select>
+      </fieldset>
+      <form method="dialog"><small id="version" class="dim"></small><button>閉じる</button></form>
+    </dialog>
+    <dialog id="stats" aria-label="使った金額">
+      <h2>使った金額</h2>
+      <dl></dl>
+      <div class="wide">
+        <table>
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>聞き取り</th>
+              <th>判定</th>
+              <th>合計</th>
+              <th>回数</th>
+              <th>話した時間</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="dim">音声を文字にする費用と、言い終わりの判定の費用だけ。Claude Code の利用分は入らない。</p>
+      <form method="dialog"><button>閉じる</button></form>
+    </dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

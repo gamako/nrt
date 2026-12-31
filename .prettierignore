@@ -1,7 +1,6 @@
 web/kome/
 web/silero/
 web/herdr/
-web/index.html
 package-lock.json
 *.md
 plugin/

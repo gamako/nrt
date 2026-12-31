@@ -20,18 +20,19 @@ export class Pastes {
     }
   }
 
-  /** 置いて、番号を返す。send は、別の機械の相手に同じものを送り、そこでの場所を返す（手元の相手なら無し） */
-  async add(bytes, isText, name, send) {
+  /** 手元に置く。渡せるのは keep してから */
+  write(bytes, isText, name) {
     const type = isText ? "txt" : (imageType(bytes) ?? "file");
     const called = type === "file" ? safeName(name) : undefined;
     const id = ++this.lastId;
     const file = called ? `${id}-${called}` : `${id}.${type}`;
     const path = `${this.dir}/${file}`;
     writeFileSync(path, bytes, { mode: 0o600 });
-    const there = send ? await send(file, bytes) : path; // 画面に出すのは、いつも手元のもの
-    const text = isText ? bytes.toString("utf8").slice(0, 300) : undefined;
-    this.items.set(id, { path, there, type, name: called, text });
-    return id;
+    return { id, file, path, type, name: called, text: isText ? bytes.toString("utf8").slice(0, 300) : undefined };
+  }
+  /** there: 相手から見た場所。画面に出すのは、いつも手元のもの */
+  keep({ id, file, ...p }, there) {
+    this.items.set(id, { ...p, there });
   }
 
   remove(id) {

@@ -307,3 +307,12 @@ test("VOICEVOX の声は 1 文ずつ作り、作っている間に捨てたら�
   await wait(80);
   assert.deepEqual(told.at(-1), { type: "cut", ids: [told[0].id + 1] });
 });
+
+test("画面のファイルから読み込むものは、すべてサーバーが配る", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const served = readFileSync("http.mjs", "utf8");
+  for (const f of readdirSync("web").filter((f) => /\.js$/.test(f) || f === "index.html")) {
+    const at = readFileSync("web/" + f, "utf8").matchAll(/(?:from "\.?|src="|href="|Worker\("|addModule\(")(\/[\w./-]+)"/g);
+    for (const [, path] of at) assert.ok(served.includes(`"${path}": [`), `${f} が読む ${path} を配っていない`);
+  }
+});

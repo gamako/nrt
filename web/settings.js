@@ -1,0 +1,127 @@
+// 設定と、使った金額
+import { $ } from "./dom.js";
+import { add } from "./log.js";
+import { post } from "./net.js";
+import { ui } from "./state.js";
+
+const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
+export function showSpend(m) {
+  $("spend").hidden = false;
+  $("spend").textContent = `この会話 ${usd(m.session)}・今日 ${usd(m.today)}`;
+}
+/** 声を選ぶ。VOICEVOX は、この機械で動いているときだけ出す */
+export async function setVoice() {
+  const v = $("voice").value,
+    r = ui.on ? await post("/api/voice?name=" + v) : { ok: true };
+  if (r && !r.ok) {
+    add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。");
+    $("voice").value = "kome";
+    post("/api/voice?name=kome");
+  }
+}
+const how = () => (ui.keyed ? (localStorage.getItem("careful") ?? "0") : "mac"),
+  judging = () => (ui.keyed ? (localStorage.getItem("judge") ?? "jev") : "shape"),
+  careful = () => how() !== "0"; // "0" 節約、"1" ていねい、"mac" この Mac で
+export const tellCareful = () => {
+  if (ui.on) {
+    post("/api/careful?on=" + how());
+    post("/api/judge?by=" + judging());
+  }
+};
+const showHow = () => {
+  for (const [name, now] of [
+    ["careful", how()],
+    ["judge", judging()],
+  ])
+    for (const x of document.getElementsByName(name)) {
+      x.checked = x.value === now;
+      x.disabled = !ui.keyed && !x.checked;
+    }
+  $("where").textContent =
+    (how() === "mac" ? "声は、この Mac から出ません。" : "話した声は、外（Vercel・Microsoft）に送って文字にします。") +
+    (judging() === "jev" ? "文字にした言葉は、言い終わりの判定のために外（Vercel）に送ります。" : "") +
+    (ui.keyed ? "" : "ほかを選ぶには、端末で nrt key と打って、API キーを登録してください。");
+};
+for (const x of document.querySelectorAll("[name=careful],[name=judge]"))
+  x.onchange = () => {
+    localStorage.setItem(x.name, x.value);
+    showHow();
+    tellCareful();
+  };
+$("gear").onclick = () => {
+  showHow();
+  $("settings").showModal();
+};
+for (const d of document.querySelectorAll("dialog"))
+  d.addEventListener("click", (e) => {
+    if (e.target === d) d.close();
+  }); // 外側を押しても閉じる
+$("voice").onchange = () => {
+  localStorage.setItem("voice", $("voice").value);
+  setVoice();
+};
+$("voice").disabled = true;
+fetch("/api/voices")
+  .then((r) => r.json())
+  .then((v) => {
+    $("on-mac").hidden = !v.mac && how() !== "mac";
+    if (!v.voicevox) return;
+    $("voice").add(new Option("VOICEVOX:ずんだもん", "voicevox"));
+    $("voice").disabled = false;
+    if (localStorage.getItem("voice") === "voicevox") {
+      $("voice").value = "voicevox";
+      if (ui.on) setVoice();
+    }
+  })
+  .catch(() => {});
+// 話し始める前から見られるようにする
+fetch("/api/spend")
+  .then((r) => r.json())
+  .then(showSpend)
+  .catch(() => {});
+$("spend").onclick = async () => {
+  const r = await fetch("/api/spend").catch(() => null);
+  if (!r?.ok) return add("bad", "金額を読めませんでした。");
+  const s = await r.json();
+  showSpend(s);
+  const el = (tag, t) => {
+    const e = document.createElement(tag);
+    e.textContent = t;
+    return e;
+  };
+  $("stats")
+    .querySelector("dl")
+    .replaceChildren(
+      ...[
+        ["この会話", usd(s.session)],
+        ["今日", usd(s.today)],
+        ["直近 24 時間", `${usd(s.last24h)} / 上限 ${usd(s.limit)}`],
+        ["これまで全部", usd(s.total)],
+      ].map(([k, v]) => {
+        const d = document.createElement("div");
+        d.append(el("dt", k), el("dd", v));
+        return d;
+      }),
+    );
+  $("stats")
+    .querySelector("tbody")
+    .replaceChildren(
+      ...s.days.map((d) => {
+        const tr = document.createElement("tr");
+        tr.append(
+          ...[
+            d.day,
+            usd(d.hear),
+            usd(d.judge),
+            usd(d.hear + d.judge),
+            d.count,
+            d.seconds ? (d.seconds / 60).toFixed(1) + " 分" : "—",
+          ].map((t) => el("td", t)),
+        );
+        return tr;
+      }),
+    );
+  $("stats").showModal();
+};
+
+export { careful };
