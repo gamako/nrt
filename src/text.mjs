@@ -261,6 +261,7 @@ export function history(jsonl, max = 120) {
               .trim()
               .replace(/^~ /gm, "")
               .replace(/\{([^{}|\n]+)\|[ぁ-ゖァ-ヺー・\s]+\}/g, "$1"),
+            id: String(r.uuid ?? ""),
           });
     if (!text) continue;
     if (r.type === "assistant") {

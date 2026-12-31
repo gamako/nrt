@@ -194,6 +194,7 @@ test("会話の記録を、画面に出す発言に直す", () => {
       {
         type: "assistant",
         thinkingDisplay: "updates",
+        uuid: "u1",
         message: { content: [{ type: "thinking", thinking: "~ {x|えっくす} を見ます。\n" }] },
       },
       { type: "user", message: { content: [{ type: "tool_result", content: "x" }] } },
@@ -210,7 +211,7 @@ test("会話の記録を、画面に出す発言に直す", () => {
       .join("\n") + '\n{"type":"user",壊れた行';
   assert.deepEqual(history(j), [
     { me: "これ見て", files: ["/p/1.png"] },
-    { think: "x を見ます。" },
+    { think: "x を見ます。", id: "u1" },
     { ai: ["見ました。直せそうです。", { show: "補足", code: false }] },
     { me: "続けて", files: [] },
     { ai: [{ show: "**はい**", code: false, main: true }] },

@@ -95,6 +95,11 @@ export function add(c, t) {
   put(p);
   return p;
 }
+/** 作業の途中のまとめ。会話の記録と見回りの両方から届くことがあるので、同じものは 1 度だけ出す */
+export function thought(t, id) {
+  if (id && [...$("list").querySelectorAll(".think")].some((x) => x.dataset.id === id)) return;
+  add("think", t).dataset.id = id;
+}
 export function sentence(t) {
   if (!ui.reply?.isConnected) ui.reply = add("ai", "");
   const s = document.createElement("span");

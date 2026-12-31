@@ -92,6 +92,8 @@ export function startVoices(onchange) {
   fill(localStorage.getItem("voice") ?? "kome");
   changed = onchange;
 }
+/** VOICEVOX が使えなかったとき。選んだことは覚えておき、次に動いていたら使う */
+export const useKome = () => fill("kome");
 /** VOICEVOX が動いていれば足す。前に選んでいたら、選び直して true */
 export function addVoicevox() {
   extra = [["VOICEVOX:ずんだもん", "voicevox"]];

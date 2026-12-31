@@ -496,6 +496,20 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   appendFileSync(dir + "/talk", rest);
   await until("続きのまとめ", () => last("think")?.text === "二つ目");
   assert.equal(got.filter((m) => m.type === "think").length, 2);
+  // ほかの画面が会話を読んでも、こちらの分は抜けない。返事より先に出す
+  appendFileSync(dir + "/talk", think("三つ目"));
+  await fetch(base + "/api/history?client=aa", { headers: browser });
+  await hook("aa", {
+    hook_event_name: "MessageDisplay",
+    session_id: "two",
+    message_id: "y",
+    index: 0,
+    delta: "~ 返事です。\n",
+    final: true,
+  });
+  await until("まとめの後の返事", () => last("text"));
+  const at = got.findIndex((m) => m.text === "三つ目");
+  assert.ok(at > 0 && at < got.findLastIndex((m) => m.type === "message"));
 
   disconnect();
   server.kill();

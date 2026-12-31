@@ -74,7 +74,7 @@ function unused(name) {
 export function save(id, name) {
   if (BUILT.some((v) => v.name === name)) name = unused(name);
   const list = own(),
-    old = list.find((v) => v.name === name),
+    old = list.find((v) => v.id === id && v.name === name) ?? list.find((v) => v.name === name),
     made = {
       ...now(id),
       id: old?.id ?? "own-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),

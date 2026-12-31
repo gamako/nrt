@@ -49,11 +49,11 @@ export class Session extends State {
       },
     );
   }
-  /** 前の会話。始まったばかりなら、記録はまだ無い */
-  async past() {
+  /** 前の会話。始まったばかりなら、記録はまだ無い。mark なら、thoughts はこの続きから読む */
+  async past(mark) {
     try {
       const all = readFileSync(this.transcript);
-      this.#read = { file: this.transcript, to: all.lastIndexOf(10) + 1 };
+      if (mark) this.#read = { file: this.transcript, to: all.lastIndexOf(10) + 1 };
       return history(all.toString());
     } catch {
       return [];
@@ -72,7 +72,7 @@ export class Session extends State {
       fd = openSync(this.transcript, "r");
       const end = more.subarray(0, readSync(fd, more, 0, more.length, this.#read.to)).lastIndexOf(10) + 1;
       this.#read.to += end || (more.length === 4 << 20 ? more.length : 0); // 長すぎる 1 行は飛ばす
-      return history(more.toString("utf8", 0, end)).flatMap((x) => x.think ?? []);
+      return history(more.toString("utf8", 0, end), Infinity).filter((x) => x.think);
     } catch {
       return [];
     } finally {

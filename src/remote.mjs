@@ -56,7 +56,7 @@ function cleanHook(h) {
 function cleanPast(list) {
   return (Array.isArray(list) ? list : []).filter(isObject).map((x) => {
     if (typeof x.note === "string") return { note: x.note };
-    if (typeof x.think === "string") return { think: x.think };
+    if (typeof x.think === "string") return { think: x.think, id: text(x.id) };
     if (Array.isArray(x.ai))
       return {
         ai: x.ai

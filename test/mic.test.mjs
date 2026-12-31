@@ -146,6 +146,11 @@ test("つまみで変えた声を、保存して、戻して、消せる。壊�
     assert.equal(save(id, nameFor(id)), id); // 同じ名前なら上書き
     assert.deepEqual([how(id).pitch, voices().length], [0, n + 1]);
     assert.equal(find(save("kome", "標準")).name, "標準 2"); // 初めからある名前とは重ねない
+    // 前の版で同じ名前を付けた声があっても、選んでいるほうに上書きする
+    kept.set("voices", JSON.stringify([...JSON.parse(kept.get("voices")), { id: "own-same", name: "低い声" }]));
+    tune("own-same", { pitch: 150 });
+    assert.equal(save("own-same", "低い声"), "own-same");
+    remove("own-same");
     remove(id);
     assert.equal(voices().length, n + 1);
     assert.equal(find(id).id, "kome"); // 消した声を選んだままでも、標準で読む

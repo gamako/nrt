@@ -2,7 +2,21 @@
 import { ask, settle } from "./ask.js";
 import { showQuiet, tellQuiet } from "./buttons.js";
 import { $ } from "./dom.js";
-import { add, clear, far, follow, hearing, pasted, put, rest, sentence, show, state, unsketch } from "./log.js";
+import {
+  add,
+  clear,
+  far,
+  follow,
+  hearing,
+  pasted,
+  put,
+  rest,
+  sentence,
+  show,
+  state,
+  thought,
+  unsketch,
+} from "./log.js";
 import { awake, closeMic, recallMic, showHint, showMute, tellWatch } from "./mic-input.js";
 import { post } from "./net.js";
 import { lay, loadPast, relay } from "./past.js";
@@ -165,7 +179,7 @@ const got = {
     ui.hushing = false;
   },
   show: (m) => show(m.text, m.code, m.main),
-  think: (m) => add("think", m.text),
+  think: (m) => thought(m.text, m.id),
   say: (m) => {
     if (ui.quiet && !spans.has(m.id)) return; // 止める前に作っていた声
     const s = spans.get(m.id) ?? sentence(m.text);

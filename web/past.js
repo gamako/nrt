@@ -1,6 +1,6 @@
 // undefined
 import { $ } from "./dom.js";
-import { add, clear, pasted, put, sentence, show } from "./log.js";
+import { add, clear, pasted, put, sentence, show, thought } from "./log.js";
 import { ui } from "./state.js";
 
 /** 会話を出し直す。前のほうを読んでいるときは、その場所を動かさない */
@@ -32,7 +32,7 @@ export function lay(items) {
   for (const x of items) {
     ui.reply = ui.shown = null;
     if (x.note) add("note", x.note);
-    else if (x.think) add("think", x.think);
+    else if (x.think) thought(x.think, x.id);
     else if (x.ai)
       for (const y of x.ai) {
         if (typeof y === "string") sentence(y);

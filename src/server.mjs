@@ -75,7 +75,7 @@ const choice = new Choice({
   file: stateDir + "/current",
   sessions,
   tell,
-  past: (s) => past(s),
+  past: (s) => past(s, true),
   on: {
     clear: () => talk.clear(),
     abandon: (s) => listen.abandon(s),
@@ -261,10 +261,11 @@ async function hookAll(h, client, onClose) {
 }
 setInterval(rescan, 2000);
 // 作業の途中のまとめは、フックで届かないので、会話の記録から拾う。別の機械の相手の分は、会話を読み直したときに出る
-setInterval(() => {
-  const s = choice.current;
-  if (device && choice.settled) for (const text of s?.thoughts?.() ?? []) tell({ type: "think", text });
-}, 700);
+function tellThoughts() {
+  if (!device || !choice.settled) return;
+  for (const x of choice.current?.thoughts?.() ?? []) tell({ type: "think", text: x.think, id: x.id });
+}
+setInterval(tellThoughts, 700);
 
 // ---- 読み上げ
 const talk = new Talk({
@@ -524,6 +525,8 @@ async function hook(h, client, onClose) {
     return;
   }
   note(s, h);
+  // 次の返事や発言より先に、それまでのまとめを出す
+  if (s === choice.current && !(h.hook_event_name === "MessageDisplay" && s.readers.has(h.message_id))) tellThoughts();
   if (
     h.hook_event_name === "UserPromptSubmit" ||
     h.hook_event_name === "Stop" ||
@@ -636,10 +639,10 @@ async function hook(h, client, onClose) {
 }
 
 // ---- 前の会話。Claude Code の記録から読む
-async function past(s) {
+async function past(s, mark) {
   let items;
   try {
-    items = await s.past();
+    items = await s.past(mark);
   } catch (e) {
     log("past", e.message);
     items = [{ note: "前の会話を読めませんでした" }];

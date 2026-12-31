@@ -4,7 +4,7 @@ import { add } from "./log.js";
 import { post } from "./net.js";
 import { sample } from "./play.js";
 import { ui } from "./state.js";
-import { addVoicevox, startVoices } from "./voice-edit.js";
+import { addVoicevox, startVoices, useKome } from "./voice-edit.js";
 
 const usd = (n) => "$" + n.toFixed(n < 1 ? 4 : 2);
 export function showSpend(m) {
@@ -21,7 +21,7 @@ export async function setVoice() {
   if (mine !== asked) return; // 待っている間に、選び直した
   if (r && !r.ok) {
     add("bad", "VOICEVOX が動いていないので、kome-tts で読みます。");
-    $("voice").value = "kome";
+    useKome();
     post("/api/voice?name=kome" + speed);
   }
 }
@@ -78,6 +78,7 @@ for (const d of document.querySelectorAll("dialog"))
   d.addEventListener("click", (e) => {
     if (e.target === d) d.close();
   }); // 外側を押しても閉じる
+let usual = 1.3; // 起動したときの速さ
 const showSpeed = () => ($("speed-now").textContent = Number($("speed").value).toFixed(1) + " 倍");
 $("speed").oninput = showSpeed;
 $("speed").onchange = () => {
@@ -87,7 +88,7 @@ $("speed").onchange = () => {
 };
 /** 選んだ声を鳴らす。VOICEVOX の声は、この画面では作れないので鳴らさない */
 const trySound = () => {
-  if ($("voice").value !== "voicevox") sample(Number($("speed").value)).catch(() => {});
+  if ($("voice").value !== "voicevox") sample(Number(localStorage.getItem("speed") ?? usual)).catch(() => {});
 };
 startVoices(() => {
   setVoice();
@@ -97,7 +98,8 @@ fetch("/api/voices")
   .then((r) => r.json())
   .then((v) => {
     $("on-mac").hidden = !v.mac && how() !== "mac";
-    $("speed").value = localStorage.getItem("speed") ?? v.speed;
+    usual = v.speed;
+    $("speed").value = localStorage.getItem("speed") ?? usual;
     showSpeed();
     if (!v.voicevox) return;
     if (addVoicevox() && ui.on) setVoice();
