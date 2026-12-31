@@ -105,30 +105,34 @@ export function untune() {
   else localStorage.removeItem("tuned");
 }
 
-/** 保存するときの、初めの名前。自分の声なら同じ名前（上書き）、初めからある声なら番号を付ける */
-export function nameFor(id) {
-  const { name } = find(id);
-  return isOwn(id) ? name : unused(name);
-}
+/** 新しく追加するときの、初めの名前。今の声の名前に番号を付ける */
+export const nameFor = (id) => unused(find(id).name);
+/** ほかの声と重ならない名前。重なるなら番号を付ける */
 function unused(name) {
   const names = new Set(voices().map((v) => v.name));
+  if (!names.has(name)) return name;
+  const stem = name.replace(/ \d+$/, "");
   let n = 2;
-  while (names.has(`${name} ${n}`)) n++;
-  return `${name} ${n}`;
+  while (names.has(`${stem} ${n}`)) n++;
+  return `${stem} ${n}`;
 }
-/** 今の声を保存する。同じ名前の自分の声があれば、上書きする。番号を返す */
-export function save(id, name) {
-  if (BUILT.some((v) => v.name === name)) name = unused(name);
-  const list = own(),
-    old = list.find((v) => v.id === id && v.name === name) ?? list.find((v) => v.name === name),
-    made = {
-      ...now(id),
-      id: old?.id ?? "own-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      name,
-    };
-  keep(old ? list.map((v) => (v === old ? made : v)) : [...list, made]);
+/** 今の声を、新しい声として足す。番号を返す */
+export function add(id, name) {
+  const made = {
+    ...now(id),
+    id: "own-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name: unused(name),
+  };
+  keep([...own(), made]);
   untune();
   return made.id;
+}
+/** 自分で作った声を、今の値に変える */
+export function overwrite(id) {
+  const list = own();
+  if (!list.some((v) => v.id === id)) return; // 別のタブで消した
+  keep(list.map((v) => (v.id === id ? now(id) : v)));
+  untune();
 }
 export function remove(id) {
   keep(own().filter((v) => v.id !== id));

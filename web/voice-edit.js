@@ -1,6 +1,7 @@
 // 設定の「読み上げの声」。声を選び、つまみで変え、名前を付けて保存する
 import { $ } from "./dom.js";
 import {
+  add,
   aimAt,
   choose,
   chosen,
@@ -10,8 +11,8 @@ import {
   isTuned,
   nameFor,
   now,
+  overwrite,
   remove,
-  save,
   setApart,
   tune,
   voices,
@@ -36,7 +37,8 @@ function show() {
   $("base").value = v.base;
   for (const [key, { input, out }] of dials) out.textContent = input.value = v[key];
   $("shape").hidden = id() === "voicevox";
-  $("back").disabled = $("save").disabled = fixed;
+  $("back").disabled = fixed;
+  $("over").disabled = fixed || !isOwn(id()); // 初めからある声は変えない
   $("drop").hidden = !isOwn(id());
   $("drop").textContent = "消す";
   naming(false);
@@ -81,7 +83,11 @@ export function startVoices(onchange) {
   };
   $("base").onchange = () => turn({ base: $("base").value });
   $("back").onclick = () => pick(id());
-  $("save").onclick = () => {
+  $("over").onclick = () => {
+    overwrite(id());
+    show();
+  };
+  $("add").onclick = () => {
     $("voice-name").value = nameFor(id());
     naming(true);
     $("voice-name").select();
@@ -89,7 +95,7 @@ export function startVoices(onchange) {
   const done = () => {
     const name = $("voice-name").value.trim();
     if (!name) return $("voice-name").focus();
-    const made = save(id(), name);
+    const made = add(id(), name);
     choose(made);
     fill(made);
   };
@@ -104,7 +110,7 @@ export function startVoices(onchange) {
   };
   // 戻せないので、2 回押して消す
   $("drop").onclick = () => {
-    if ($("drop").textContent === "消す") return ($("drop").textContent = "もう一度押すと消えます");
+    if ($("drop").textContent === "消す") return ($("drop").textContent = "本当に消す");
     remove(id());
     pick("kome");
   };

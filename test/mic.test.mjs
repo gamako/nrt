@@ -166,23 +166,28 @@ test("つまみで変えた声を、保存して、戻して、消せる。壊�
     removeItem: (k) => kept.delete(k),
   };
   try {
-    const { find, how, isTuned, nameFor, remove, save, tune, untune, voices } = await import("../web/voices.js"),
+    const { add, find, how, isTuned, nameFor, overwrite, remove, tune, untune, voices } =
+        await import("../web/voices.js"),
       n = voices().length;
     tune("male", { pitch: 50 });
     assert.deepEqual([how("male").pitch, how("male").who, how("kome").pitch, isTuned("male")], [-12, 0, 0, true]);
     untune();
     assert.deepEqual([how("male").pitch, isTuned("male"), nameFor("male")], [0, false, "男性の声 2"]);
     tune("male", { pitch: 50 });
-    const id = save("male", "低い声");
+    const id = add("male", "低い声");
     assert.deepEqual([find(id).name, how(id).pitch, how("male").pitch, voices().length], ["低い声", -12, 0, n + 1]);
     tune(id, { pitch: 100 });
-    assert.equal(save(id, nameFor(id)), id); // 同じ名前なら上書き
+    overwrite(id);
     assert.deepEqual([how(id).pitch, voices().length], [0, n + 1]);
-    assert.equal(find(save("kome", "標準")).name, "標準 2"); // 初めからある名前とは重ねない
-    // 前の版で同じ名前を付けた声があっても、選んでいるほうに上書きする
+    const two = add("kome", "標準");
+    assert.deepEqual([find(two).name, nameFor(two)], ["標準 2", "標準 3"]); // 同じ名前は重ねない
+    // 同じ名前の声があっても、選んでいるほうだけを上書きする
     kept.set("voices", JSON.stringify([...JSON.parse(kept.get("voices")), { id: "own-same", name: "低い声" }]));
     tune("own-same", { pitch: 150 });
-    assert.equal(save("own-same", "低い声"), "own-same");
+    overwrite("own-same");
+    assert.deepEqual([how("own-same").pitch > 0, how(id).pitch, voices().length], [true, 0, n + 3]);
+    overwrite("male"); // 初めからある声は変わらない
+    assert.equal(voices().length, n + 3);
     remove("own-same");
     remove(id);
     assert.equal(voices().length, n + 1);

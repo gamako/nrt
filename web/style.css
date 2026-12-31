@@ -700,14 +700,14 @@ button:focus-visible {
 }
 .acts:not([hidden]) {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.4rem;
   height: 2rem;
   margin-top: 0.6rem;
 }
 .acts button {
   font-size: 0.85rem;
   font-weight: 500;
-  padding: 0 0.8rem;
+  padding: 0 0.6rem;
   white-space: nowrap;
 }
 .acts button:disabled {
