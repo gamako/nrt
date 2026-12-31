@@ -7,26 +7,13 @@ import { readFileSync, mkdirSync, writeFileSync, existsSync, statSync, rmSync } 
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  history,
-  Reader,
-  answer,
-  ending,
-  isCancel,
-  isNow,
-  isStop,
-  operation,
-  shown,
-  typed,
-  unspoken,
-  voiceTag,
-  unwrap,
-} from "./text.mjs";
+import { history, Reader, isNow, isStop, operation, shown, typed, unspoken, voiceTag, unwrap } from "./text.mjs";
 import { Ordered, Sessions, note } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
-import { Gateway, whyNotHeard } from "./gateway.mjs";
+import { Gateway } from "./gateway.mjs";
 import { Pastes } from "./pastes.mjs";
+import { Listen } from "./listen.mjs";
 import { Speech } from "./speech.mjs";
 import { Talk, Voicevox } from "./talk.mjs";
 import { holder, lines, send } from "./wire.mjs";
@@ -61,22 +48,7 @@ const tellSpend = () => {
   tell({ type: "spend", session, today });
 };
 const macEar = new MacEar(stateDir, log);
-let onMac = false; // この Mac の中で文字にするか。画面で選ぶ。失敗しても、声を外に送って代わりにすることはしない
-async function hear(pcm, s) {
-  if (onMac || !apiKey()) return (await macEar.hear(pcm)).trim();
-  return gateway.transcribe(pcm, s.session);
-}
-let byShape = false; // 言い終わりを、言葉の終わりの形と間の長さだけで決めるか（外に送らない）。画面で選ぶ
-/** 形だけで決めるときの、待つ長さ。話しかけた声かどうかは見分けられないので、全部渡す。長く話した後の間は、短めに切り上げる */
-function judgeByShape(text) {
-  const e = ending(text),
-    long = text.length > 60;
-  return { addressed: 1, thinking: e === "hum" ? 1 : 0, wait: { end: 500, maybe: 1500, more: long ? 2000 : 3500 }[e] };
-}
-async function judge(text, s) {
-  if (byShape || !apiKey()) return judgeByShape(text);
-  return gateway.judge(text, s.lastReply, s.session);
-}
+
 // ---- 端末（最後につないだ 1 台だけ）
 let device = null;
 let turn = 0; // 画面がつながるたびに変わる番号。前の画面から遅れて届いた、読み上げの知らせを捨てるため
@@ -181,11 +153,7 @@ function lose() {
   remember();
   tell({ type: "away" });
   tellList();
-  // 話している途中の声や、渡す前の言葉は捨てる。移った後の分まで、あとで届かないように
-  cancels++;
-  if (to === current) forgetWords();
-  segments = segments.filter((x) => x.s !== current);
-  for (const x of uttering.values()) if (x.s === current) x.s = null;
+  listen.abandon(current);
 }
 function select(s, look = false) {
   if (s === current && look === looking) return;
@@ -395,13 +363,9 @@ async function hookAll(h, client, onClose) {
 setInterval(rescan, 2000);
 
 // ---- 読み上げ
-let speaking = 0;
-const isSpeaking = () => speaking && Date.now() - speaking < 60000;
-/** 利用者の話が続いているか。息つぎの間や、渡す前の言葉があるときも含む。この間は読み上げを待たせる */
-const talking = () => isSpeaking() || hearing || segments.length > 0 || words !== "";
 const talk = new Talk({
   tell,
-  busy: () => talking(),
+  busy: () => listen.talking,
   fail,
   log,
   voicevox,
@@ -453,14 +417,19 @@ async function attach(s, bytes, isText, name) {
 }
 
 // ---- 聞き取り → 言い終わりの判定 → 入力
-let spoken = null; // words を話した時刻
-const uttering = new Map(); // 話している一区切り（画面が付けた番号 → 始まりと相手）。終わりが届いたら 1 回だけ使う
-let hearing = false,
-  words = "",
-  segments = [],
-  deadline = 0,
-  addressed = true;
-let to = null; // words を渡す相手。話し始めたときに選んでいた相手で、後から切り替えても変わらない
+const listen = new Listen({
+  gateway,
+  macEar,
+  talk,
+  tell,
+  tellTo,
+  say,
+  submit,
+  ignore,
+  isCurrent: (s) => s === current,
+  fail,
+  log,
+});
 /** 渡さなかった言葉。画面で押されたら渡す */
 const ignored = new Map();
 let ignoredId = Date.now();
@@ -557,166 +526,6 @@ async function enter(s, text, still = () => true) {
     }
   }
 }
-// 渡す前の言葉（words）は、音も取っておく。息つぎの後の声が来たら、前の音とつなげて全体を聞き直す（前後が分かるほうが正確になるため）。
-// 長くなったら（20 秒。料金を抑えるため）、それまでの文字は決まりにして（fixed）、そこからの音だけをつなげる
-const LONG = 20 * 32000;
-let sound = [],
-  fixed = "";
-let careful = false; // 途中の文字と聞き直しを使うか。画面で選ぶ。使わなければ、料金は 4 分の 1 ほど
-function forgetWords() {
-  words = fixed = "";
-  sound = [];
-  to = null;
-}
-/** 続きの声を聞き取る。声が無ければ ""。alone はその声だけの言葉、all は渡す前の言葉の全体 */
-async function hearMore(pcm, s) {
-  const joined = [...sound, pcm],
-    again = careful && sound.length > 0 && joined.reduce((n, x) => n + x.length, 0) <= LONG;
-  const [alone, whole] = await Promise.all([
-    hear(pcm, s),
-    again
-      ? hear(Buffer.concat(joined), s).catch((e) => {
-          log("rehear", e.message);
-          return "";
-        })
-      : "",
-  ]);
-  if (!alone) return { alone };
-  const before = words.slice(fixed.length);
-  // 聞き直しで大きく減ったときは、言葉が抜けたとみて、つなげただけのものを使う
-  if (again && whole.length >= (before.length + alone.length) * 0.6)
-    return {
-      alone,
-      all: fixed + whole,
-      keep: () => {
-        sound = joined;
-      },
-    };
-  return {
-    alone,
-    all: words + alone,
-    keep: () => {
-      fixed = words;
-      sound = [pcm];
-    },
-  };
-}
-let peeking = false;
-/** 話している途中の声を、画面に出すためだけに聞き取る。渡す言葉は、途切れてから聞き直す */
-async function peek(u, pcm) {
-  const began = uttering.get(u),
-    mine = cancels;
-  if (!careful || peeking || !began?.s || pcm.length < 32000) return;
-  peeking = true;
-  try {
-    const text = await hear(pcm, began.s);
-    if (text && mine === cancels && uttering.has(u) && (!to || to === began.s))
-      tellTo(began.s, { type: "heard", text: words + text });
-  } catch (e) {
-    log("peek", e.message);
-  } finally {
-    peeking = false;
-  }
-}
-/** まだ渡していない言葉と、話している途中の声を捨てる */
-let cancels = 0;
-function cancel() {
-  cancels++;
-  forgetWords();
-  segments.length = 0;
-  uttering.clear();
-  speaking = 0;
-  tell({ type: "cancelled" });
-}
-/** たまっている言葉を、話していた相手に渡す */
-async function flush() {
-  const s = to,
-    text = words,
-    when = spoken;
-  forgetWords();
-  if (addressed) await submit(s, text, when);
-  else ignore(s, text, when);
-}
-(async () => {
-  for (;;) {
-    await sleep(30);
-    if (segments.length) {
-      let text, more;
-      const { pcm, s, ...when } = segments.shift();
-      if (words && to !== s) await flush(); // 別の相手への言葉とは、つなげない
-      hearing = true;
-      const mine = cancels;
-      try {
-        more = await hearMore(pcm, s);
-        text = more.alone;
-      } catch (e) {
-        const why = whyNotHeard(e);
-        if (why) {
-          log("聞き取れませんでした", e.message, e.cause?.code ?? "");
-          tell({ type: "error", text: why });
-        } else fail("聞き取れませんでした", e);
-        continue;
-      } finally {
-        hearing = false;
-      }
-      if (mine !== cancels) continue;
-      if (!text) {
-        // 通知音などの物音だった。話の途中でなければ、止めた文を読み直させる
-        if (!words && !segments.length && !isSpeaking() && s === current) {
-          talk.holdUntil = Date.now() + 700;
-          tell({ type: "noise" });
-        }
-        continue;
-      }
-      if (when.brief && s === current) {
-        tell({ type: "hush" });
-        talk.drop();
-      }
-      if (s.pending) {
-        const a = answer(text) ?? (isStop(text) ? "deny" : null);
-        if (a) tellTo(s, { type: "heard", text });
-        if (a === "deny") {
-          s.pending.done("deny");
-          continue;
-        }
-        if (a) {
-          say(s, "許可は、画面のボタンでお願いします。");
-          continue;
-        }
-      }
-      if (words && isCancel(text)) {
-        cancel();
-        continue;
-      } // 話しかけの言葉としての「取り消して」は、相手に渡す
-      spoken = words ? { ...spoken, to: when.to } : when;
-      more.keep();
-      words = more.all;
-      to = s;
-      tellTo(s, { type: "heard", text: words });
-      if (isSpeaking()) continue;
-      if (isStop(words)) {
-        addressed = true;
-        deadline = 0;
-        continue;
-      }
-      try {
-        const j = await judge(words, s);
-        if (mine !== cancels) continue;
-        addressed = j.addressed >= 0.35;
-        // 考えているだけなら渡さずに待ち、続きの言葉とつなげる
-        const think = addressed && j.thinking >= 0.6;
-        if (think) tellTo(s, { type: "waiting", text: words });
-        deadline = Date.now() + (think ? 5000 : (j.wait ?? (j.finished >= 0.5 ? 0 : j.finished >= 0.2 ? 1500 : 3500)));
-      } catch (e) {
-        log("judge", e.message);
-        addressed = true;
-        deadline = Date.now() + 1500;
-      }
-      continue;
-    }
-    if (words && !isSpeaking() && Date.now() >= deadline) await flush();
-  }
-})();
 
 // ---- フック
 /** 端末で答えても、フックの接続は切れない（2.1.353 で確認）。確認画面が消えたことを、端末の様子で知る */
@@ -1167,10 +976,10 @@ async function serve(req, res) {
           speech.cut();
           turn++;
         }
-        uttering.clear();
+        listen.uttering.clear();
         device = res;
         watching = true;
-        speaking = 0;
+        listen.speaking = 0;
         talk.queue = [];
         log("device on");
         // つながっていない間に発言があれば、会話を出し直させる（読み上げはしない）
@@ -1188,8 +997,8 @@ async function serve(req, res) {
             turn++;
             device = null;
             talk.queue = [];
-            speaking = 0;
-            forgetWords();
+            listen.speaking = 0;
+            listen.forget();
             log("device off");
           }
         });
@@ -1222,15 +1031,8 @@ async function serve(req, res) {
     // 画面の操作は、そのとき画面に出ていた相手（client）に対するもの。後から届いても、今選んでいる相手には向けない
     const aimed = sessions.get(url.searchParams.get("client"));
     if (url.pathname === "/api/start") {
-      // 話し始めたら、読み残しは捨てる。話の途中（息つぎの後）なら、待たせている文なので残す
-      const brief = url.searchParams.has("brief"); // 読み上げ中の短い音。通知音かもしれないので、言葉が聞き取れるまで読み上げを止めない
-      if (!brief) {
-        if (!talking()) talk.drop();
-        speaking = Date.now();
-      }
-      uttering.set(url.searchParams.get("u"), {
-        brief,
-        from: Date.now(),
+      listen.start(url.searchParams.get("u"), {
+        brief: url.searchParams.has("brief"),
         s: aimed && !barred(aimed) ? aimed : null,
         reading: shown(talk.texts.get(Number(url.searchParams.get("reading"))) ?? ""),
       });
@@ -1276,14 +1078,14 @@ async function serve(req, res) {
       return end(204);
     }
     if (url.pathname === "/api/judge") {
-      byShape = url.searchParams.get("by") === "shape";
+      listen.byShape = url.searchParams.get("by") === "shape";
       return end(204);
     }
     if (url.pathname === "/api/careful") {
       const how = url.searchParams.get("on");
-      onMac = how === "mac";
-      careful = onMac || how === "1"; // 手元なら料金がかからないので、途中の文字と聞き直しも使う
-      if (onMac)
+      listen.onMac = how === "mac";
+      listen.careful = listen.onMac || how === "1"; // 手元なら料金がかからないので、途中の文字と聞き直しも使う
+      if (listen.onMac)
         macEar.start().catch((e) => fail("この Mac では聞き取れません。設定で、ほかの聞き取り方を選んでください", e));
       else macEar.stop();
       return end(204);
@@ -1325,7 +1127,7 @@ async function serve(req, res) {
     }
     if (url.pathname === "/api/partial") {
       const pcm = await body(req, 2e6);
-      peek(url.searchParams.get("u"), pcm.subarray(0, pcm.length & ~1));
+      listen.peek(url.searchParams.get("u"), pcm.subarray(0, pcm.length & ~1));
       return end(204);
     }
     if (url.pathname === "/api/speech") {
@@ -1347,19 +1149,17 @@ async function serve(req, res) {
       return end(204);
     }
     if (url.pathname === "/api/cancel") {
-      cancel();
+      listen.cancel();
       return end(204);
     }
     if (url.pathname === "/api/segment") {
-      const u = url.searchParams.get("u"),
-        began = uttering.get(u);
-      uttering.delete(u);
+      const began = listen.take(url.searchParams.get("u"));
       const pcm = await body(req, 2e6);
-      speaking = 0;
+      listen.speaking = 0;
       if (pcm.length < 6400) return end(204);
       if (!began) return end(409); // 始まりを知らない声（サーバーや画面が入れ替わった）は、誰にも渡さない
       if (!began.s) tell({ type: "nobody" });
-      else segments.push({ pcm: pcm.subarray(0, pcm.length & ~1), ...began, to: Date.now() });
+      else listen.add(pcm.subarray(0, pcm.length & ~1), began);
       return end(204);
     }
     end(404);

@@ -19,6 +19,7 @@
     "gateway.mjs",
     "pastes.mjs",
     "talk.mjs",
+    "listen.mjs",
     "wire.mjs",
     "hear.mjs",
     "hear.swift",
