@@ -15,7 +15,6 @@ import {
   shown,
   summary,
   typed,
-  unspoken,
   voiceTag,
 } from "../src/text.mjs";
 import { choose } from "../src/terminals.mjs";
@@ -50,8 +49,6 @@ test("「~ 」の行だけを読み、ほかは画面にだけ出す", () => {
     { show: "~ x", code: true },
     "はい、できました。",
   ]);
-  for (const x of ["I fixed it.", "直しました。\n```\nx\n```"]) assert.ok(unspoken(x));
-  for (const x of ["", "a\n~ はい", "（待っています）", "> （待っています）\n"]) assert.ok(!unspoken(x));
 });
 test("読み上げなしのときは、全部をマークダウンのまま本文にする", () => {
   const r = new Reader();

@@ -43,8 +43,6 @@ export const readings = (text) =>
     読み上げる文は、読みがなが付いたままなので、shown か read を通して使う */
 const SPOKEN = /^\s*~[ 　]+/,
   spokenAny = /^\s*~[ 　]+\S/m;
-/** 読む行が 1 つも無い返事か。待っているだけの返事は、わざと読まないものなので除く */
-export const unspoken = (s) => !!s.trim() && !spokenAny.test(s) && !/^\s*(>\s*)?（待っています）\s*$/.test(s);
 export class Reader {
   gap = false;
   code = false;

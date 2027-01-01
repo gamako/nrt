@@ -332,7 +332,7 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   await typedIn("まとめて一\n端末の二");
   await until("まとめて届いた分", () => last("other").text === "端末の二"); // 出してある行は、くり返さない
 
-  // 印の無い返事は、画面にだけ出し、終わりに知らせだけを読む。待っているだけのときは黙っている
+  // 印の無い返事は、画面にだけ出し、何も読まない
   const quietly = count("say");
   await hook("aa", {
     hook_event_name: "MessageDisplay",
@@ -343,12 +343,8 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   });
   await until("画面に出る", () => last("show")?.text === "I fixed it.");
   await hook("aa", { hook_event_name: "Stop", last_assistant_message: "I fixed it." });
-  await more("知らせ", "say", quietly);
-  assert.equal(last("say").text, "返事があります。");
-  for (const x of ["（待っています）", "~ はい。"])
-    await hook("aa", { hook_event_name: "Stop", last_assistant_message: x });
   await sleep(200);
-  assert.equal(count("say"), quietly + 1);
+  assert.equal(count("say"), quietly);
 
   // 読むのを止めると、書いている途中の返事は続きも読まない。画面には出て、「続きを読む」で聞ける。次の返事はまた読む
   const says = count("say"),

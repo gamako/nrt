@@ -4,7 +4,7 @@ import { readFileSync, mkdirSync, writeFileSync, existsSync, renameSync, rmSync 
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { history, Reader, isNow, isStop, operation, shown, typed, unspoken, voiceTag, unwrap } from "./text.mjs";
+import { history, Reader, isNow, isStop, operation, shown, typed, voiceTag, unwrap } from "./text.mjs";
 import { Ordered, Sessions, note, placeOf } from "./sessions.mjs";
 import { Hosts } from "./remote.mjs";
 import { Far, sweep } from "./far.mjs";
@@ -645,7 +645,6 @@ async function hook(h, client, onClose) {
   if (h.hook_event_name === "Stop") {
     s.pending?.done("closed");
     s.lastReply = h.last_assistant_message ?? "";
-    if (!quiet && !(choice.looking && s === choice.current) && unspoken(s.lastReply)) say(s, "返事があります。");
     tellTo(s, { type: "done" });
     return;
   }
