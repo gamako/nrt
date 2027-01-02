@@ -36,6 +36,11 @@ nrt install    # 普段の claude とつなぐプラグインを入れる（初�
 
 サーバーは 1 つだけ動き、`nrt stop` で止めるまで残る。設定（下の環境変数）は、サーバーを起動したときのものを使い続けるので、変えたときは `nrt stop` してから起動し直す。`nrt` を新しくしたときは、次に `nrt` を実行すると新しい版に入れ替わる。様子は `nrt status` で、版の番号は `nrt --version` か画面の設定で見られる。
 
+### iPhone など、ほかの端末で開く
+[Tailscale](https://tailscale.com/) を両方の端末に入れて、同じアカウントでログインし、[管理画面の DNS](https://login.tailscale.com/admin/dns) で HTTPS Certificates を有効にする（この機械の名前が、証明書の公開の記録に載る）。その後 `nrt tailscale` と打ち、出てきた URL を iPhone で開く。一度開けばブラウザが覚える。やめるときは `nrt tailscale off`。
+
+受けるのは Tailscale の中からだけで、合言葉も要る。この機械が眠っている間は開けない。
+
 ### Herdr・Rex・tmux の外で使う
 外で直接起動した `claude` には、声の言葉を入力できない。代わりに `nrt claude` で起動する。引数はそのまま `claude` に渡る（`nrt claude -c` で前の続き）。プラグインは要らず、ほかに相手がいなければ自動で選ばれる。許可の確認は、選んでいなくても、一覧に橙の点で出る。
 

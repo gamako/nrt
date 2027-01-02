@@ -987,3 +987,36 @@ small {
 #who .ask-me {
   border-color: light-dark(#b25a00, #ffb566);
 }
+/* iPhone などの狭い画面。一覧は、道具ごとに行を分けずに詰めて並べ、会話の場所を広く取る */
+@media (max-width: 30rem) {
+  #who {
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.6rem;
+  }
+  #who > .group {
+    display: contents;
+  }
+  #who button {
+    font-size: 0.8rem;
+    padding: 0.25rem 0.65rem;
+  }
+  .host {
+    gap: 0.35rem;
+    margin-left: 0;
+    padding: 0.2rem 0.4rem;
+  }
+  .host .group {
+    gap: 0.35rem;
+  }
+  .host .group + .group {
+    margin-left: 0;
+    padding-left: 0.35rem;
+  }
+  #tabs {
+    gap: 0.8rem;
+  }
+  #tabs button {
+    font-size: 0.95rem;
+  }
+}

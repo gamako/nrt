@@ -10,11 +10,12 @@ usage='使い方:
   nrt stop       サーバーを止める
   nrt remote add 名前 接続先   別の機械を登録する（接続先は ssh に渡す名前）。list で一覧、remove 名前 で外す
   nrt url        画面の URL を出す
+  nrt tailscale  iPhone など、同じ Tailscale の端末から画面を開けるようにする。off でやめる
   nrt line       ステータスラインの文字を受け取って、そのまま出し、画面にも送る（使い方は README）
   nrt --version  版の番号を出す
   nrt key        Vercel AI Gateway の API キーを登録する
   nrt claude …   声で話す設定で claude を起動する（Herdr・Rex・tmux の外で使うとき）。引数は claude に渡す'
-case ${1:-} in ""|install|uninstall|status|stop|url|key|claude|remote|relay|line) ;; -h|--help|help) echo "$usage"; exit ;; --version) sed -n 's/^  "version": "\(.*\)",$/nrt \1/p' "$here/package.json"; exit ;; *) echo "$usage" >&2; exit 1 ;; esac
+case ${1:-} in ""|install|uninstall|status|stop|url|tailscale|key|claude|remote|relay|line) ;; -h|--help|help) echo "$usage"; exit ;; --version) sed -n 's/^  "version": "\(.*\)",$/nrt \1/p' "$here/package.json"; exit ;; *) echo "$usage" >&2; exit 1 ;; esac
 case ${1:-} in
     install)
         claude plugin marketplace add "$here"; claude plugin install nrt@nrt
@@ -49,6 +50,7 @@ export NRT_PORT=${NRT_PORT:-8790}
 NRT_WEB_KEY=$(cat "$NRT_STATE/web-key")
 url="http://localhost:$NRT_PORT/?key=$NRT_WEB_KEY"
 if [ "${1:-}" = url ]; then echo "$url"; exit; fi
+if [ "${1:-}" = tailscale ]; then shift; NRT_WEB_KEY=$NRT_WEB_KEY exec node "$here/src/tailscale.mjs" "$@"; fi
 # 合言葉は、ほかの人にも見えるコマンドの引数には書かず、環境変数とファイルで渡す
 export NRT_WEB_KEY
 (umask 077; echo "x-nrt: $NRT_WEB_KEY" >"$NRT_STATE/hook-header.$$"; mv "$NRT_STATE/hook-header.$$" "$NRT_STATE/hook-header")

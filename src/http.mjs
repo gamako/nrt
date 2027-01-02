@@ -68,6 +68,18 @@ export class Keys {
     this.speech = hash("speech " + web, "base64url"); // 読み上げの出来事と音を取るためだけのもの。ほかのアプリに、画面やフックの合言葉を渡さないため
     this.openedFile = stateDir + "/opened"; // 最後に開かれた合言葉の印。中身は合言葉のハッシュ
     this.mark = hash(web, "hex");
+    this.tailscaleFile = stateDir + "/tailscale-host"; // nrt tailscale が書く、ほかの端末から開くときの名前
+  }
+  /** 手元か、nrt tailscale で決めた名前で開いているか。よそのページや、名前をすり替えたページから使わせない */
+  knows(host = "") {
+    return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) || this.isTailscale(host);
+  }
+  isTailscale(host) {
+    try {
+      return host !== "" && host === readFileSync(this.tailscaleFile, "utf8").trim();
+    } catch {
+      return false; // nrt tailscale を使っていない
+    }
   }
   fromHook(req) {
     return same(req.headers["x-nrt"], this.web);
@@ -82,9 +94,9 @@ export class Keys {
       .some((c) => c.startsWith(name) && same(c.slice(name.length), this.browser));
   }
   /** 合言葉の付いた URL で開かれた。ブラウザに覚えさせて、付いていない URL に移す */
-  open(res) {
+  open(req, res) {
     writeFileSync(this.openedFile, this.mark, { mode: 0o600 });
-    const cookie = `${this.cookie}=${this.browser}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+    const cookie = `${this.cookie}=${this.browser}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${this.isTailscale(req.headers.host) ? "; Secure" : ""}`;
     const headers = { location: "/", "set-cookie": cookie, "cache-control": "no-store" };
     res.writeHead(303, { ...headers, "referrer-policy": "no-referrer" }).end();
   }
@@ -167,10 +179,9 @@ function serve(keys, routes, log) {
   };
   return async (req, res) => {
     try {
-      // よそのページや、名前をすり替えたページから使わせない
-      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? "")) return void res.writeHead(403).end();
+      if (!keys.knows(req.headers.host)) return void res.writeHead(403).end();
       const url = new URL(req.url, "http://localhost");
-      if (req.method === "GET" && url.pathname === "/" && keys.inUrl(url)) return keys.open(res);
+      if (req.method === "GET" && url.pathname === "/" && keys.inUrl(url)) return keys.open(req, res);
       const run = find(req, url);
       if (run === NO_KEY)
         return void res

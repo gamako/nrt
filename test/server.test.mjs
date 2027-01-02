@@ -9,6 +9,7 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   const {
     dir,
     key,
+    port,
     typed,
     start,
     claude,
@@ -239,6 +240,30 @@ test("声は話し始めたときに選んでいた相手に届き、選んで�
   assert.equal(await code("/api/audio?play=1", key), 401);
   assert.equal(await code("/api/list"), 401);
   assert.equal(await code("/api/ping"), 401);
+
+  // ほかの端末からは、nrt tailscale で決めた名前で来たものだけを受ける。合言葉も要る
+  const from = (host, path = "/", cookie) =>
+    new Promise((ok, no) =>
+      http
+        .get({ port, host: "127.0.0.1", path, headers: { host, ...(cookie && { cookie }) } }, (r) => {
+          r.destroy();
+          ok(r);
+        })
+        .on("error", no),
+    );
+  const away = "mac.example.ts.net:8790";
+  assert.equal((await from(away, "/?key=" + key)).statusCode, 403);
+  writeFileSync(dir + "/tailscale-host", away + "\n");
+  assert.equal((await from(away)).statusCode, 401);
+  assert.equal((await from("other.example.ts.net:8790", "/?key=" + key)).statusCode, 403);
+  const opened = await from(away, "/?key=" + key);
+  assert.equal(opened.statusCode, 303);
+  assert.match(opened.headers["set-cookie"][0], /; Secure$/);
+  assert.equal((await from(away, "/", browser.cookie)).statusCode, 200);
+  assert.doesNotMatch((await from("localhost:" + port, "/?key=" + key)).headers["set-cookie"][0], /Secure/);
+  rmSync(dir + "/tailscale-host");
+  assert.equal((await from(away, "/", browser.cookie)).statusCode, 403);
+
   const tellIt = (m) => post("/api/speech", JSON.stringify({ turn: last("listeners")?.turn, ...m })),
     sound = (p, id, turn = last("listeners")?.turn) =>
       post(`/api/speech-sound?play=${p}&id=${id}&turn=${turn}`, Buffer.from("RIFF" + p)),
